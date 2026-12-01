@@ -1,5 +1,5 @@
 name: Depotbot
-version: "1.1.0"
+version: "1.2.0"
 slug: depotbot
 description: Gerüchte-Radar und Handelsbot nach „Buy the rumor, sell the news“ (Alpaca, Testkonto zuerst)
 url: https://claude.ai
@@ -37,8 +37,8 @@ options:
   max_hold_days: 10
   entry_score: 45
   min_signal_types: 2
-  max_run_up_pct: 30
-  min_price_usd: 2
+  max_run_up_pct: 20
+  min_price_usd: 5
   reddit_client_id: ""
   reddit_client_secret: ""
   reddit_username: ""
@@ -47,6 +47,12 @@ options:
   anthropic_model: claude-sonnet-5-5
   max_ai_checks_per_day: 15
   api_token: ""
+  market_filter: true
+  market_selloff_pct: 2
+  earnings_block_days: 2
+  watchlist: NVDA,IONQ,AMD,AVGO,TSM,MU,ARM,RGTI,QBTS,QUBT
+  watchlist_bonus: 5
+  sector_bonus: 5
   momentum_max_position_usd: 600
   momentum_score: 65
   momentum_min_rvol: 2
@@ -79,6 +85,12 @@ schema:
   anthropic_model: str
   max_ai_checks_per_day: int(0,100)
   api_token: password?
+  market_filter: bool
+  market_selloff_pct: float(0.5,10)
+  earnings_block_days: int(0,10)
+  watchlist: str?
+  watchlist_bonus: float(0,30)
+  sector_bonus: float(0,30)
   momentum_max_position_usd: float(0,)
   momentum_score: int(10,100)
   momentum_min_rvol: float(1,20)

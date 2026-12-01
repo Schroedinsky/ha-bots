@@ -11,6 +11,8 @@ from pathlib import Path
 
 from aiohttp import web
 
+from . import perf
+
 INGRESS_IP = "172.30.32.2"
 STATIC = Path(__file__).parent / "static"
 
@@ -50,9 +52,27 @@ def _status(ctx):
         "collectors": ctx.collector_state, "started": ctx.started,
         "limits": {k: s.raw[k] for k in ("budget_usd", "max_per_position_usd", "max_positions", "max_new_per_day", "daily_loss_limit_usd",
                                           "stop_loss_pct", "take_profit_pct", "trailing_start_pct", "trailing_pct", "max_hold_days",
-                                          "entry_score", "min_signal_types", "max_run_up_pct", "min_price_usd")},
+                                          "entry_score", "min_signal_types", "max_run_up_pct", "min_price_usd")
+                   if k in s.raw},
+        "market": _market(ctx),
         "ts": time.time(),
     }
+
+
+def _market(ctx):
+    mk = getattr(ctx, "market", None)
+    if not mk:
+        return None
+    m = ctx.db.get("market") or {}
+    er = ctx.db.get("earnings") or {}
+    return {"regime": mk.regime(), "sectors": m.get("sectors") or [], "earnings_count": len(er.get("dates") or {}),
+            "sector_map": bool((ctx.db.get("sector_map") or {}).get("map")),
+            "watchlist": ctx.settings.raw.get("watchlist", "")}
+
+
+async def h_sources(req):
+    ctx = req.app["ctx"]
+    return web.json_response(await perf.compute(ctx, force=req.query.get("force") == "1"))
 
 
 async def h_index(req):
@@ -74,6 +94,8 @@ async def h_signals(req):
     for r in rows:
         r["name"] = ctx.tickers.name(r["ticker"])
         r["ai"] = ai.get(r["ticker"])
+        if getattr(ctx, "market", None):
+            r["market"] = ctx.market.info(r["ticker"])
         sk = ctx.db.get("skip:" + r["ticker"])
         r["skip"] = sk if sk and time.time() - sk["ts"] < 6 * 3600 else None
     return web.json_response({"signals": rows, "entry_score": ctx.settings.entry_score, "min_types": ctx.settings.min_signal_types})
@@ -177,7 +199,7 @@ async def serve(ctx):
         web.get("/", h_index),
         web.get("/api/status", h_status), web.get("/api/signals", h_signals), web.get("/api/ticker/{t}", h_ticker),
         web.get("/api/positions", h_positions), web.get("/api/approvals", h_approvals), web.post("/api/decide", h_decide),
-        web.get("/api/trades", h_trades), web.get("/api/log", h_log), web.get("/api/performance", h_perf),
+        web.get("/api/trades", h_trades), web.get("/api/log", h_log), web.get("/api/performance", h_perf), web.get("/api/sources", h_sources),
         web.post("/api/halt", h_halt), web.post("/api/claude-import", h_claude_import),
         web.route("OPTIONS", "/{tail:.*}", lambda r: web.Response()),
     ])

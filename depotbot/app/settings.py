@@ -13,10 +13,12 @@ DEFAULTS = {
     "budget_usd": 2000.0, "max_per_position_usd": 300.0, "max_positions": 6, "max_new_per_day": 3,
     "daily_loss_limit_usd": 100.0, "stop_loss_pct": 8.0, "take_profit_pct": 20.0,
     "trailing_start_pct": 10.0, "trailing_pct": 7.0, "max_hold_days": 10,
-    "entry_score": 45, "min_signal_types": 2, "max_run_up_pct": 30.0, "min_price_usd": 2.0,
+    "entry_score": 45, "min_signal_types": 2, "max_run_up_pct": 20.0, "min_price_usd": 5.0,
     "reddit_client_id": "", "reddit_client_secret": "", "reddit_username": "",
     "sec_contact_email": "", "anthropic_api_key": "", "anthropic_model": "claude-sonnet-5-5",
     "max_ai_checks_per_day": 15, "api_token": "",
+    "market_filter": True, "market_selloff_pct": 2.0, "earnings_block_days": 2,
+    "watchlist": "NVDA,IONQ,AMD,AVGO,TSM,MU,ARM,RGTI,QBTS,QUBT", "watchlist_bonus": 5.0, "sector_bonus": 5.0,
     "momentum_max_position_usd": 600.0, "momentum_score": 65, "momentum_min_rvol": 2.0, "momentum_min_ai_confidence": 4,
 }
 

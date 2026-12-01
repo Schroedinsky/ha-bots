@@ -14,6 +14,7 @@ from .collectors.news import News
 from .collectors.reddit import Reddit
 from .collectors.volume import Volume
 from .db import DB
+from .market import Market
 from .ha import HomeAssistant
 from .tickers import TickerBook
 from .trader import Trader
@@ -30,6 +31,7 @@ class Ctx:
         self.broker: Alpaca | None = None
         self.ha: HomeAssistant | None = None
         self.trader: Trader | None = None
+        self.market: Market | None = None
         self.account, self.positions, self.orders = {}, [], []
         self.market_open = False
         self.day_pl = 0.0
@@ -79,10 +81,12 @@ async def main():
         ctx.trader = Trader(ctx)
     ctx.db.log(f"Depotbot gestartet · {'ECHTGELD' if s.live else 'Testkonto'} · Freigabe: {s.approval_mode} · "
                f"Alpaca {'bereit' if s.alpaca_ready else 'fehlt'} · Reddit {'API' if s.reddit_ready else 'über ApeWisdom'} · "
-               f"Claude-Prüfung {'an' if s.ai_ready else 'aus'}")
+               f"Claude-Prüfung {'an' if s.ai_ready else 'aus'} · Marktfilter {'an' if s.raw.get('market_filter', True) else 'aus'} · "
+               f"Momentum bis {float(s.raw.get('momentum_max_position_usd') or 0):.0f} $")
     cols = [Edgar(ctx), ApeWisdom(ctx)]
     if ctx.broker:  # Nachrichten und Kursdaten kommen über das Alpaca-Konto
-        cols += [News(ctx), Volume(ctx)]
+        ctx.market = Market(ctx)
+        cols += [News(ctx), Volume(ctx), ctx.market]
     if s.reddit_ready:
         cols.append(Reddit(ctx))
     tasks = [asyncio.create_task(run_collector(ctx, c)) for c in cols]

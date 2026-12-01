@@ -78,6 +78,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .evrow{padding:8px 0;border-bottom:1px solid var(--line);font-size:.86rem}
 .evrow small{color:var(--muted)}
 @media (max-width:900px){.grid2{grid-template-columns:1fr}.kpis{grid-template-columns:1fr 1fr}}
+#srcPerf td{white-space:nowrap;padding-left:6px;padding-right:6px}
 </style>
 </head>
 <body>
@@ -87,6 +88,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     <span class="chip" id="cMode">–</span>
     <span class="chip" id="cMarket">–</span>
     <span class="chip" id="cApproval">–</span>
+    <span class="chip" id="cRegime" hidden>–</span>
     <button class="btn red" id="bHalt">Not-Aus</button>
   </header>
   <div id="banners"></div>
@@ -102,6 +104,20 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     <div class="ph"><h2>Offene Freigaben</h2><span class="muted">gelten 20 Minuten · auch per iPhone-Push</span></div>
     <div class="appr" id="appr"></div>
   </section>
+
+  <div class="grid2">
+    <section class="panel">
+      <div class="ph"><h2>Marktlage &amp; Sektor-Trends</h2><span class="muted">20 Handelstage vs. S&amp;P 500</span></div>
+      <div style="padding:10px 16px" id="mkt"><span class="muted">Wird geladen …</span></div>
+    </section>
+    <section class="panel">
+      <div class="ph"><h2>Auswertung je Signalquelle</h2><span class="muted">was bringt wirklich etwas?</span></div>
+      <div class="tw"><table><thead><tr><th>Quelle</th><th class="r">Käufe</th><th class="r">Treffer</th><th class="r">Ø</th><th class="r">vs. S&amp;P</th><th class="r">G/V</th></tr></thead>
+        <tbody id="srcPerf"></tbody></table></div>
+      <div class="empty" id="srcPerfEmpty">Noch keine Käufe zum Auswerten. Aussagekräftig wird es nach etwa 20 abgeschlossenen Trades.</div>
+      <div class="muted" style="padding:0 16px 12px;font-size:.78rem">Hochgestellt: davon noch offen. Ein Kauf zählt bei jeder beteiligten Quelle.</div>
+    </section>
+  </div>
 
   <section class="panel">
     <div class="ph"><h2>Gerüchte-Kandidaten</h2><span class="muted" id="sigSub"></span></div>
@@ -120,7 +136,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       <div class="empty" id="posEmpty" hidden>Keine offenen Positionen.</div>
     </section>
     <section class="panel">
-      <div class="ph"><h2>Entwicklung</h2><span class="muted">Bot vs. S&amp;P 500 (SPY)</span></div>
+      <div class="ph"><h2>Entwicklung</h2><span class="muted">Bot vs. S&amp;P 500 (SPY) ·
+        <button class="btn sm" data-p="1W">1 W</button> <button class="btn sm" data-p="1M">1 M</button> <button class="btn sm" data-p="3M">3 M</button> <button class="btn sm" data-p="1A">1 J</button></span></div>
       <div style="padding:10px 12px"><canvas id="perf"></canvas></div>
       <div class="muted" style="padding:0 16px 12px;font-size:.8rem" id="perfTxt"></div>
     </section>
@@ -166,8 +183,9 @@ const ago = ts => { const m = Math.round((Date.now() / 1000 - ts) / 60); return 
 const api = async (p, opt) => { const r = await fetch("api/" + p, opt); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status); return r.json(); };
 const post = (p, b) => api(p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
 const LBL = { social: "Reddit", filing: "SEC", news: "News-Gerücht", volume: "Volumen", claude: "Radar" };
-const SRC = { edgar: "SEC EDGAR", apewisdom: "ApeWisdom", news: "Nachrichten", volume: "Volumen", reddit: "Reddit-API" };
-let status = null, armed = false;
+const SRC = { markt: "Marktlage &amp; Trends", edgar: "SEC EDGAR", apewisdom: "ApeWisdom", news: "Nachrichten", volume: "Volumen", reddit: "Reddit-API" };
+let status = null, armed = false, period = "1M";
+const PN = { "1W": "in der letzten Woche", "1M": "im letzten Monat", "3M": "in den letzten 3 Monaten", "1A": "im letzten Jahr" };
 
 async function loadStatus() {
   status = await api("status");
@@ -192,6 +210,20 @@ async function loadStatus() {
     ["Claude-Prüfung", s.ai ? "an" : "aus"]];
   $("#lim").innerHTML = rows.map(([k, v]) => `<div><span class="muted">${k}:</span> ${v}</div>`).join("");
   if (s.api_token) { $("#tokBox").hidden = false; $("#tok").textContent = s.api_token; }
+  const m = s.market;
+  if (m) {
+    const R = { gut: ["Markt gut", "ok"], schwach: ["Markt schwach", "paper"], abverkauf: ["Abverkauf", "bad"], aus: ["Marktfilter aus", ""], unbekannt: ["Marktlage ?", ""] }[m.regime.state] || [m.regime.state, ""];
+    $("#cRegime").hidden = false; $("#cRegime").textContent = R[0]; $("#cRegime").className = "chip " + R[1];
+    const mx = Math.max(1, ...m.sectors.map(x => Math.abs(x.vs_spy)));
+    $("#mkt").innerHTML = `<p style="margin:0 0 8px">${esc(m.regime.text)}</p>`
+      + (m.sectors.length ? m.sectors.map((x, i) => `<div style="display:flex;gap:8px;align-items:center;font-size:.85rem;margin:2px 0">
+          <span style="width:125px;white-space:nowrap">${i < 3 ? "▲ " : i >= m.sectors.length - 3 ? "▼ " : ""}${esc(x.name)}</span>
+          <span style="flex:1;position:relative;height:10px;background:var(--line);border-radius:3px"><i style="position:absolute;top:0;bottom:0;${x.vs_spy >= 0 ? "left:50%" : "right:50%"};width:${Math.abs(x.vs_spy) / mx * 50}%;background:${x.vs_spy >= 0 ? "var(--gain)" : "var(--loss)"};border-radius:3px"></i></span>
+          <span class="num ${cl(x.vs_spy)}" style="width:60px;text-align:right">${pct(x.vs_spy)}</span></div>`).join("") : `<p class="muted">Sektordaten folgen.</p>`)
+      + `<p class="muted" style="font-size:.8rem;margin:8px 0 0">Watchlist: ${esc(m.watchlist || "–")} · ${m.earnings_count} Zahlen-Termine gesperrt · Branchenverzeichnis ${m.sector_map ? "geladen" : "fehlt noch"}</p>`;
+  }
+  rows.push(["Marktfilter", s.market ? s.market.regime.text : "–"]);
+  $("#lim").innerHTML = rows.map(([k, v]) => `<div><span class="muted">${k}:</span> ${v}</div>`).join("");
 }
 
 async function loadSignals() {
@@ -202,9 +234,11 @@ async function loadSignals() {
     const st = { rumor: "Gerücht", confirmed: "Bestätigt (sell the news)", quiet: "ruhig" }[x.state];
     const parts = Object.entries(x.parts).filter(([, v]) => v > 0).map(([k, v]) => `<span class="pill">${LBL[k]} ${Math.round(v)}</span>`).join("");
     const e = (x.state === "confirmed" ? x.confirmed : x.evidence)[0];
+    const bon = x.market?.bonus ? `<br><small class="${cl(x.market.bonus)}">${esc(x.market.bonus_why)}</small>` : "";
+    const erN = x.market?.earnings ? `<br><small class="down">Zahlen am ${x.market.earnings.slice(8, 10)}.${x.market.earnings.slice(5, 7)}.</small>` : "";
     const note = x.skip ? `<br><small>übersprungen: ${esc(x.skip.why)}</small>` : x.ai ? `<br><small>Claude: ${esc(x.ai.verdict)} – ${esc(x.ai.summary)}</small>` : "";
     return `<tr class="click" data-t="${esc(x.ticker)}"><td><span class="tk">${esc(x.ticker)}</span> ${esc((x.name || "").slice(0, 28))}</td>
-      <td class="num">${x.score.toFixed(0)}<span class="bar"><i style="width:${x.score}%"></i><s style="left:${d.entry_score}%"></s></span></td>
+      <td class="num">${x.score.toFixed(0)}${bon}${erN}<span class="bar"><i style="width:${x.score}%"></i><s style="left:${d.entry_score}%"></s></span></td>
       <td class="st-${x.state}">${st}</td><td>${parts}</td>
       <td class="ev">${e ? `${e.url ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.title.slice(0, 110))}</a>` : esc(e.title.slice(0, 110))} <span class="muted">· ${ago(e.ts)}</span>` : ""}${note}</td></tr>`;
   }).join("");
@@ -253,14 +287,14 @@ async function loadLog() {
 async function loadPerf() {
   if (!status?.alpaca) { $("#perfTxt").textContent = "Erscheint, sobald Alpaca eingerichtet ist."; return; }
   try {
-    const d = await api("performance?period=1M");
+    const d = await api("performance?period=" + period);
     const h = d.history, eq = (h.equity || []).map((v, i) => ({ t: h.timestamp[i] * 1000, v })).filter(x => x.v);
     const spy = d.spy.map(b => ({ t: Date.parse(b.t), v: b.c }));
     if (eq.length < 2) { $("#perfTxt").textContent = "Noch zu wenig Verlauf (ab dem zweiten Handelstag)."; return; }
     const norm = a => a.map(x => ({ t: x.t, v: x.v / a[0].v * 100 - 100 }));
     const A = norm(eq), B = norm(spy.filter(x => x.t >= eq[0].t - 86400e3));
     draw($("#perf"), [{ pts: A, col: getComputedStyle(document.documentElement).getPropertyValue("--accent") }, { pts: B, col: getComputedStyle(document.documentElement).getPropertyValue("--muted"), dash: true }]);
-    $("#perfTxt").innerHTML = `Bot <b class="${cl(A.at(-1).v)}">${pct(A.at(-1).v)}</b> · S&amp;P 500 <b class="${cl(B.at(-1)?.v)}">${pct(B.at(-1)?.v)}</b> im letzten Monat`;
+    $("#perfTxt").innerHTML = `Bot <b class="${cl(A.at(-1).v)}">${pct(A.at(-1).v)}</b> · S&amp;P 500 <b class="${cl(B.at(-1)?.v)}">${pct(B.at(-1)?.v)}</b> ${PN[period]}`;
   } catch (e) { $("#perfTxt").textContent = "Entwicklung nicht abrufbar: " + e.message; }
 }
 function draw(cv, series) {
@@ -276,6 +310,18 @@ function draw(cv, series) {
   for (const s of series) { c.strokeStyle = s.col; c.lineWidth = s.dash ? 1.2 : 2; c.setLineDash(s.dash ? [4, 3] : []); c.beginPath(); s.pts.forEach((p, i) => i ? c.lineTo(X(p.t), Y(p.v)) : c.moveTo(X(p.t), Y(p.v))); c.stroke(); }
   c.setLineDash([]);
 }
+
+async function loadSources() {
+  try {
+    const d = await api("sources");
+    $("#srcPerfEmpty").hidden = d.groups.length > 0;
+    $("#srcPerf").innerHTML = d.groups.map(g => `<tr${g.key === "alle" ? ' style="font-weight:600"' : ""}><td style="white-space:nowrap">${esc(g.name)}</td><td class="r num">${g.trades}${g.closed < g.trades ? `<sup class="muted" title="davon offen">${g.trades - g.closed}</sup>` : ""}</td>
+      <td class="r num">${g.hit_rate == null ? "–" : g.hit_rate + " %"}</td><td class="r num ${cl(g.avg_pct)}">${pct(g.avg_pct)}</td>
+      <td class="r num ${cl(g.avg_vs_spy)}">${pct(g.avg_vs_spy)}</td><td class="r num ${cl(g.pl_usd)}">${usd(g.pl_usd)}</td></tr>`).join("");
+  } catch (e) { $("#srcPerfEmpty").hidden = false; $("#srcPerfEmpty").textContent = "Auswertung nicht abrufbar: " + e.message; }
+}
+
+document.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { period = b.dataset.p; loadPerf(); });
 
 async function openTicker(t) {
   const d = await api("ticker/" + encodeURIComponent(t));
@@ -307,8 +353,8 @@ async function refresh() {
   try { await loadStatus(); } catch (e) { $("#banners").innerHTML = `<div class="banner red">Bot nicht erreichbar: ${esc(e.message)}</div>`; return; }
   await Promise.allSettled([loadSignals(), loadPositions(), loadApprovals(), loadTrades(), loadLog()]);
 }
-refresh().then(loadPerf);
-setInterval(refresh, 20000); setInterval(loadPerf, 600000);
+refresh().then(() => { loadPerf(); loadSources(); });
+setInterval(refresh, 20000); setInterval(() => { loadPerf(); loadSources(); }, 600000);
 </script>
 </body>
 </html>

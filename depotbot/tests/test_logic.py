@@ -15,6 +15,7 @@ from app.db import DB  # noqa: E402
 from app.textsignals import classify_headline, forum_rumor, sentiment  # noqa: E402
 from app.tickers import TickerBook  # noqa: E402
 from app import trader as trader_mod  # noqa: E402
+from app import market as market_mod, perf as perf_mod  # noqa: E402
 
 OK = 0
 
@@ -194,6 +195,77 @@ async def run():
     await trader_mod.Trader(c9).tick(scm)
     check(c9.broker.orders_sent[0][1] == 26 and 26 * 15.28 <= 400, f"Budget begrenzt Momentum {c9.broker.orders_sent}")
     trader_mod.analyst.check = orig
+
+    # --- Marktumfeld und Trends
+    bars = [{"t": f"2026-11-{i:02d}", "c": 600 + i} for i in range(1, 25)]
+    check(market_mod.regime_from(bars, 630, 628, 2)["state"] == "gut", "Markt gut")
+    check(market_mod.regime_from(bars, 605, 606, 2)["state"] == "schwach", "Markt schwach")
+    check(market_mod.regime_from(bars, 600, 620, 2)["factor"] == 0, "Abverkauf")
+    sb = {"SPY": [{"c": 100}] * 20 + [{"c": 102}]}
+    for i, e in enumerate(market_mod.ETF_NAME):
+        sb[e] = [{"c": 100}] * 20 + [{"c": 100 + i}]
+    rk = market_mod.rank_sectors(sb)
+    check(rk[0]["etf"] == "SMH" and rk[-1]["etf"] == "XLK" and rk[0]["vs_spy"] == 9.0, f"Sektor-Rangfolge {rk[:2]}")
+    check(market_mod.etf_for("Technology", "Semiconductors") == "SMH" and market_mod.etf_for("Finance", "Banks") == "XLF", "Sektor-ETF")
+
+    def mctx(mode="auto", **opts):
+        c = Ctx(mode); c.settings.raw.update(opts); c.market = market_mod.Market(c)
+        c.db.set("market", {"ts": time.time(), "regime": {"state": "gut", "factor": 1.0, "text": "gut"}, "sectors": rk})
+        c.db.set("sector_map", {"ts": time.time(), "map": {"MAT": ["Consumer Staples", "Toys"], "HAS": ["Consumer Staples", "Toys"],
+                                                           "LOWX": ["Technology", "Software"]}})
+        return c
+
+    c = mctx(); c.db.set("market", {"ts": time.time(), "regime": {"state": "abverkauf", "factor": 0.0, "text": "S&P −3 %"}, "sectors": rk})
+    await trader_mod.Trader(c).tick(sc)
+    check(not c.broker.orders_sent and "Marktfilter" in c.ha.sent[-1][0], "Abverkauf blockiert Käufe")
+    c = mctx(); c.db.set("market", {"ts": time.time(), "regime": {"state": "schwach", "factor": 0.5, "text": "schwach"}, "sectors": rk})
+    await trader_mod.Trader(c).tick(sc)
+    check(c.broker.orders_sent[0][1] == 9, f"halbe Größe im schwachen Markt {c.broker.orders_sent}")
+    today = trader_mod.datetime.now(trader_mod.NY).date().isoformat()
+    c = mctx(); c.db.set("earnings", {"day": today, "dates": {"MAT": today}})
+    await trader_mod.Trader(c).tick(sc)
+    check(not c.broker.orders_sent and "Quartalszahlen" in c.db.get("skip:MAT")["why"], "Sperre vor Zahlen")
+    # Watchlist-Bonus hebt einen knappen Kandidaten über die Schwelle, gleiche Branche halber Bonus
+    c = mctx(watchlist="HAS", watchlist_bonus=10, sector_bonus=0)
+    info = c.market.info("MAT")
+    check(info["bonus"] == 5 and "Branche" in info["bonus_why"], f"Branchen-Bonus {info}")
+    c = mctx(watchlist="MAT", watchlist_bonus=10, sector_bonus=5)
+    info = c.market.info("MAT")
+    check(info["bonus"] == 10, f"Watchlist-Bonus (XLP ist mittig, kein Sektor-Bonus) {info}")
+    check(mctx(watchlist="", sector_bonus=5).market.info("LOWX")["bonus"] == -5, "schwacher Sektor zieht ab")
+    scl = json.loads(json.dumps(sc)); scl["MAT"]["score"] = 42
+    c = mctx(watchlist="MAT", watchlist_bonus=5)
+    await trader_mod.Trader(c).tick(scl)
+    check(len(c.broker.orders_sent) == 1, "Bonus hebt über Kaufschwelle")
+    buy = c.db.q("SELECT data FROM trades WHERE side='buy'")[0]
+    meta = json.loads(buy["data"])
+    check(meta["parts"] and meta["regime"] == "gut" and "Watchlist" in meta["bonus"], f"Kauf-Daten gespeichert {meta}")
+
+    # --- Erfolgskontrolle
+    rows = [{"pct": 10, "open": False, "pl": 30, "vs_spy": 8, "parts": {"news": 25, "social": 20}, "momentum": True},
+            {"pct": -8, "open": False, "pl": -24, "vs_spy": -9, "parts": {"news": 25, "filing": 30}},
+            {"pct": 2, "open": True, "pl": 6, "vs_spy": 1, "parts": {"social": 12}, "bonus": "Watchlist +5"}]
+    g = {x["key"]: x for x in perf_mod.summarize(rows)}
+    check(g["alle"]["trades"] == 3 and g["alle"]["hit_rate"] == 50 and g["alle"]["pl_usd"] == 12, f"Auswertung alle {g['alle']}")
+    check(g["news"]["hit_rate"] == 50 and g["social"]["trades"] == 2 and g["momentum"]["avg_vs_spy"] == 8, "Auswertung je Quelle")
+    check(g["bonus"]["closed"] == 0 and g["bonus"]["hit_rate"] is None, "offene Trades ohne Trefferquote")
+    o = {"status": "filled", "filled_avg_price": "10", "legs": [{"side": "sell", "status": "filled", "filled_avg_price": "12", "filled_at": "2026-11-20T15:00:00Z"},
+                                                               {"side": "sell", "status": "canceled"}]}
+    check(perf_mod.exit_from_order(o) == (12.0, "2026-11-20T15:00:00Z"), "Ausstieg aus Bracket")
+    spy = [{"t": "2026-11-18T05:00:00Z", "c": 600}, {"t": "2026-11-19T05:00:00Z", "c": 606}, {"t": "2026-11-21T05:00:00Z", "c": 612}]
+    check(perf_mod.spy_close_on(spy, "2026-11-20T15:00:00Z") == 606 and perf_mod.spy_close_on(spy, None) == 612, "SPY-Vergleichskurs")
+
+    # Auswertung durchgängig: gekaufte MAT-Position, Gewinnziel beim Broker ausgeführt
+    c.broker.base = "x"
+    async def req(method, url, **kw):
+        return {"status": "filled", "filled_avg_price": "15.28", "filled_qty": "19", "filled_at": "2026-11-18T15:00:00Z",
+                "legs": [{"side": "sell", "status": "filled", "filled_avg_price": "18.34", "filled_at": "2026-11-21T15:00:00Z"}]}
+    async def bars(syms, days=10): return {"SPY": spy}
+    c.broker._req, c.broker.daily_bars = req, bars
+    pf = await perf_mod.compute(c, force=True)
+    r0 = pf["rows"][0]
+    check(r0["pct"] == 20.03 and not r0["open"] and abs(r0["vs_spy"] - 18.03) < 0.01, f"Auswertung aus Alpaca-Order {r0}")
+    check(any(x["key"] == "bonus" for x in pf["groups"]), "Bonus-Gruppe")
 
 asyncio.run(run())
 print(f"Alle {OK} Prüfungen bestanden.")

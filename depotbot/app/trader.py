@@ -11,6 +11,10 @@ Momentum-Fall (größere Position bis momentum_max_position_usd), nur wenn zusä
   - Volumen heute ≥ momentum_min_rvol × Durchschnitt und Kurs in 5 Tagen gestiegen (aber unter max_run_up_pct)
   - Claude-Prüfung „rumor“ mit Sicherheit ≥ momentum_min_ai_confidence (ohne API-Key: nie Momentum)
   Gesamtbudget, Tagesverlust-Limit und Stop-Loss gelten unverändert.
+Marktumfeld und Trends (market.py):
+  - Abverkauf im S&P 500 → keine Käufe; S&P 500 unter 20-Tage-Schnitt → halbe Größe, kein Momentum
+  - keine Käufe kurz vor Quartalszahlen (earnings_block_days)
+  - Bonus/Abzug auf den Gerüchte-Wert für Watchlist, gleiche Branche, starke/schwache Sektoren
 Ausstieg („sell the news“), automatisch:
   - Nachricht bestätigt (Deal verkündet, Zahlen raus …) nach dem Kauf
   - Trailing-Stop: ab +trailing_start_pct Gewinn, Verkauf bei trailing_pct Rückgang vom Hoch
@@ -26,7 +30,7 @@ import uuid
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from . import analyst
+from . import analyst, perf
 from .broker import BrokerError
 from .collectors.volume import session_fraction
 
@@ -195,6 +199,14 @@ class Trader:
         s = c.settings
         if self.halted or c.db.get("loss_day") == self.today():
             return
+        mk = getattr(c, "market", None)
+        reg = mk.regime() if mk else {"state": "aus", "factor": 1.0, "text": ""}
+        if reg["factor"] <= 0:
+            if c.db.get("regime_block") != self.today():
+                c.db.set("regime_block", self.today())
+                c.db.log(f"Marktfilter: {reg['text']}", "warn")
+                await c.ha.notify("Depotbot: Marktfilter", reg["text"])
+            return
         held = {p["symbol"] for p in positions}
         pending_buy = {o["symbol"] for o in orders if o["side"] == "buy"}
         open_appr = {a["ticker"]: a for a in c.db.q("SELECT * FROM approvals WHERE status='pending'")}
@@ -203,10 +215,16 @@ class Trader:
         reserved += sum(a["qty"] * a["limit_price"] for a in open_appr.values())
         new_today = c.db.get("new:" + self.today(), 0)
         slots = s.max_positions - len(held) - len(pending_buy) - len(open_appr)
-        cands = sorted((x for x in scores.values()
-                        if x["state"] == "rumor" and x["score"] >= s.entry_score and x["types"] >= s.min_signal_types
-                        and x["ticker"] not in held and x["ticker"] not in pending_buy and x["ticker"] not in open_appr),
-                       key=lambda x: -x["score"])
+        cands = []
+        for x in scores.values():
+            if x["state"] != "rumor" or x["types"] < s.min_signal_types or x["ticker"] in held \
+                    or x["ticker"] in pending_buy or x["ticker"] in open_appr:
+                continue
+            info = mk.info(x["ticker"]) if mk else {"bonus": 0.0, "bonus_why": "", "earnings": None}
+            eff = x["score"] + info["bonus"]
+            if eff >= s.entry_score:
+                cands.append(dict(x, eff_score=round(eff, 1), market=info))
+        cands.sort(key=lambda x: -x["eff_score"])
         for cand in cands:
             if slots <= 0 or new_today >= s.max_new_per_day:
                 break
@@ -215,12 +233,19 @@ class Trader:
                 continue
             if c.db.get(f"skip:{t}") and now - c.db.get(f"skip:{t}")["ts"] < 3 * 3600:
                 continue
+            er = cand["market"].get("earnings")
+            if er and er >= datetime.now(NY).date().isoformat():
+                self._skip(t, f"Quartalszahlen am {er[8:10]}.{er[5:7]}. – kein Kauf davor")
+                continue
             budget_left = s.budget_usd - invested - reserved
             free = min(budget_left, float(acct.get("buying_power") or 0))
-            size = min(s.max_per_position_usd, free)
+            size = min(s.max_per_position_usd, free) * reg["factor"]
             plan = await self._plan(cand, size)
             if not plan:
                 continue
+            # Volumen und Kursverlauf gehen mit in die Claude-Prüfung
+            cand["vol"] = {**(cand.get("vol") or {}), "rvol": round(plan["rvol"], 2) if plan.get("rvol") is not None else None,
+                           "run5": round(plan["run5"], 1) if plan.get("run5") is not None else None}
             v = None
             if c.settings.ai_ready:
                 v = await analyst.check(c, cand)
@@ -229,11 +254,16 @@ class Trader:
                     continue
                 plan["ai"] = v
             mom, mwhy = momentum_check(cand, plan, v, s)
+            if mom and reg["factor"] < 1:
+                mom = False
             if mom:
                 big = math.floor(min(float(s.raw.get("momentum_max_position_usd")), free) / plan["limit"])
                 if big > plan["qty"]:
                     plan["qty"], plan["momentum"] = big, mwhy
                     c.db.log(f"{t}: {mwhy} → Position bis {s.raw.get('momentum_max_position_usd'):g} $")
+            plan["meta"] = {"parts": cand["parts"], "score": cand["score"], "eff_score": cand["eff_score"],
+                            "bonus": cand["market"].get("bonus_why", ""), "sector": cand["market"].get("etf"),
+                            "regime": reg["state"], "momentum": bool(plan.get("momentum")), "rvol": plan.get("rvol")}
             slots -= 1; new_today += 1; reserved += plan["qty"] * plan["limit"]
             c.db.set("new:" + self.today(), new_today)
             await self._propose(cand, plan)
@@ -284,7 +314,8 @@ class Trader:
         t = cand["ticker"]
         why = self._why(cand)
         aid = uuid.uuid4().hex[:10]
-        text = (f"Gerüchte-Wert {cand['score']:.0f} · {why}\n"
+        bon = (cand.get("market") or {}).get("bonus_why")
+        text = (f"Gerüchte-Wert {cand['score']:.0f}{f' ({bon})' if bon else ''} · {why}\n"
                 f"{plan['qty']} Stk × {plan['limit']:.2f} $ = {plan['qty'] * plan['limit']:.0f} $ · "
                 f"Stop {plan['sl']:.2f} · Ziel {plan['tp']:.2f}")
         if plan.get("momentum"):
@@ -321,7 +352,8 @@ class Trader:
             c.db.log(f"Kauf {t} abgelehnt: {e}", "warn")
             await c.ha.notify(f"Depotbot: Kauf {t} fehlgeschlagen", str(e))
             return False
-        self._record(t, "buy", plan["qty"], plan["limit"], o.get("id", ""), ("🚀 " if plan.get("momentum") else "") + self._why(cand))
+        self._record(t, "buy", plan["qty"], plan["limit"], o.get("id", ""), ("🚀 " if plan.get("momentum") else "") + self._why(cand),
+                     plan.get("meta"))
         c.db.x("INSERT OR REPLACE INTO positions_meta VALUES(?,?,?,?,?,?)", (t, time.time(), plan["limit"], plan["limit"], cand["score"], self._why(cand)))
         mom = " · Momentum" if plan.get("momentum") else ""
         c.db.log(f"KAUF {t} {plan['qty']} Stk Limit {plan['limit']:.2f} $ (Stop {plan['sl']:.2f}, Ziel {plan['tp']:.2f}){' automatisch' if auto else ''}{mom}")
@@ -330,9 +362,9 @@ class Trader:
                           + (f"\n{plan['momentum']}" if mom else ""))
         return True
 
-    def _record(self, t, side, qty, price, oid, reason):
+    def _record(self, t, side, qty, price, oid, reason, data=None):
         self.ctx.db.x("INSERT INTO trades VALUES(?,?,?,?,?,?,?,?,?)",
-                      (uuid.uuid4().hex, time.time(), t, side, qty, price, oid, reason, "{}"))
+                      (uuid.uuid4().hex, time.time(), t, side, qty, price, oid, reason, json.dumps(data or {})))
 
     # ---------- Freigaben
     async def decide(self, aid: str, approve: bool, via="iPhone") -> str:
@@ -392,6 +424,26 @@ class Trader:
                                "modus": "Echtgeld" if c.settings.live else "Testkonto"})
         await c.ha.set_sensor("sensor.depotbot_status", "Not-Aus" if self.halted else ("handelt" if c.market_open else "Markt geschlossen"),
                               {"friendly_name": "Depotbot Status", "icon": "mdi:robot-outline", "freigabe": c.settings.approval_mode})
+        mk = getattr(c, "market", None)
+        if mk:
+            reg = mk.regime()
+            secs = (c.db.get("market") or {}).get("sectors") or []
+            await c.ha.set_sensor("sensor.depotbot_marktlage", reg["state"],
+                                  {"friendly_name": "Depotbot Marktlage", "icon": "mdi:chart-bell-curve-cumulative", "text": reg.get("text", ""),
+                                   "starke_sektoren": [f"{x['name']} {x['vs_spy']:+.1f} %" for x in secs[:3]],
+                                   "schwache_sektoren": [f"{x['name']} {x['vs_spy']:+.1f} %" for x in secs[-3:]]})
+        try:
+            pf = await perf.compute(c)
+            g = {x["key"]: x for x in pf["groups"]}
+            alle = g.get("alle") or {}
+            await c.ha.set_sensor("sensor.depotbot_auswertung", alle.get("hit_rate") if alle.get("hit_rate") is not None else "unbekannt",
+                                  {"friendly_name": "Depotbot Trefferquote", "icon": "mdi:target", "unit_of_measurement": "%",
+                                   "trades": alle.get("trades", 0), "ergebnis_usd": alle.get("pl_usd", 0),
+                                   "schnitt_vs_sp500": alle.get("avg_vs_spy"),
+                                   "quellen": {x["name"]: {"trades": x["trades"], "treffer_pct": x["hit_rate"], "schnitt_pct": x["avg_pct"],
+                                                           "vs_sp500": x["avg_vs_spy"]} for x in pf["groups"]}})
+        except Exception as e:
+            c.db.log(f"Auswertung: {e}", "warn")
         await c.ha.set_sensor("sensor.depotbot_top_geruecht", top[0]["ticker"] if top else "–",
                               {"friendly_name": "Depotbot Top-Gerücht", "icon": "mdi:ear-hearing",
                                "kandidaten": [{"ticker": x["ticker"], "wert": x["score"], "zustand": x["state"]} for x in top]})

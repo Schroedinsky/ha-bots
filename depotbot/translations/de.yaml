@@ -77,3 +77,19 @@ network:
   momentum_min_ai_confidence:
     name: Momentum – Mindest-Sicherheit der Claude-Prüfung (1–5)
     description: Ohne Anthropic-API-Key gibt es keine Momentum-Käufe.
+  market_filter:
+    name: Marktfilter (S&P 500)
+    description: Fällt der S&P 500 stark, kauft der Bot nichts. Liegt er unter seinem 20-Tage-Schnitt, nur halbe Positionen und kein Momentum.
+  market_selloff_pct:
+    name: Abverkauf ab (% Tagesverlust S&P 500)
+  earnings_block_days:
+    name: Kein Kauf vor Quartalszahlen (Handelstage)
+    description: 0 schaltet die Sperre aus. Termine aus dem Nasdaq-Kalender.
+  watchlist:
+    name: Watchlist (deine Depotwerte und Themen)
+    description: Kommagetrennte Ticker. Treffer bekommen einen Bonus, Aktien aus derselben Branche den halben Bonus.
+  watchlist_bonus:
+    name: Watchlist-Bonus (Punkte)
+  sector_bonus:
+    name: Sektor-Trend (Punkte)
+    description: Bonus für die 3 stärksten Sektoren der letzten 20 Handelstage, Abzug für die 3 schwächsten. 0 schaltet ihn aus.

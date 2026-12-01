@@ -40,6 +40,22 @@ Das gilt nur, wenn alles zusammenkommt:
 Gesamtbudget, Tagesverlust-Limit, Stop-Loss und Gewinnziel gelten unverändert. Momentum-Käufe sind in Push und Log mit 🚀 markiert.
 Ausschalten: „Momentum – Höchstbetrag“ auf 0 setzen.
 
+## Marktumfeld und Trends (ab 1.2.0)
+
+- **Marktfilter:** Fällt der S&P 500 an einem Tag um 2 % oder mehr, kauft der Bot nichts. Liegt er unter seinem 20-Tage-Schnitt,
+  kauft er nur halbe Positionen und ohne Momentum.
+- **Quartalszahlen:** Kein Neukauf, wenn die Aktie in den nächsten 2 Handelstagen Zahlen meldet (Nasdaq-Kalender).
+- **Watchlist:** Deine Depotwerte und Themen (Standard: NVDA, IONQ, Chips und Quanten). Treffer bekommen +5 Punkte,
+  Aktien aus derselben Branche +2,5.
+- **Sektor-Trend:** Die 3 stärksten Sektoren der letzten 20 Handelstage (gegenüber dem S&P 500) bekommen +5 Punkte, die 3 schwächsten −5.
+- **Volumen vor der Claude-Prüfung:** Volumen und 5-Tage-Verlauf werden für jeden Kandidaten geholt und an Claude übergeben.
+
+## Erfolgskontrolle
+
+Die Bot-Oberfläche zeigt je Signalquelle (Reddit, News, SEC, Volumen, Gerüchte-Radar, Momentum, Trend-Bonus):
+Käufe, Trefferquote, Ø Ergebnis, Vergleich zum S&P 500 im selben Zeitraum und Gewinn/Verlust.
+Sensoren: `sensor.depotbot_auswertung` (Trefferquote, Quellen als Attribute) und `sensor.depotbot_marktlage`.
+
 ## Freigabe auf dem iPhone
 
 Im Modus `approve` kommt jede Kaufidee als Push-Nachricht mit **Kaufen** und **Ablehnen**.
