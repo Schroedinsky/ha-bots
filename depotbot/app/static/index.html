@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Depotbot</title>
+<style>
+/* Layout: Statusleiste, Kennzahlen, offene Freigaben, Gerüchte-Kandidaten, Positionen + Entwicklung, Quellen + Protokoll */
+:root{
+  --bg:#f2f4f7; --surface:#fff; --surface-2:#eaeef4; --line:#d9dfe8; --fg:#131b26; --muted:#5b6677;
+  --accent:#2a53c4; --accent-ink:#fff; --gain:#0d7a53; --loss:#c03a2f; --gain-bg:#0d7a531f; --loss-bg:#c03a2f1f;
+  --warn:#9a6200; --warn-bg:#f5e6c7; --hot:#c77a12;
+  --f-body:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; --f-num:ui-monospace,"SF Mono",Consolas,monospace;
+  --r:10px; color-scheme:light;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#0d121a; --surface:#141b26; --surface-2:#1a2330; --line:#253041; --fg:#e5eaf1; --muted:#8e9aac;
+  --accent:#86a3ff; --accent-ink:#0d121a; --gain:#3fcf92; --loss:#ff7b6c; --gain-bg:#3fcf9224; --loss-bg:#ff7b6c24;
+  --warn:#f0b54a; --warn-bg:#3a2d12; --hot:#f0a540; color-scheme:dark}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 var(--f-body);padding:16px clamp(12px,3vw,28px) 40px}
+.wrap{max-width:1280px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+h1,h2{margin:0}
+.num{font-family:var(--f-num);font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)} .up{color:var(--gain)} .down{color:var(--loss)}
+.top{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+.top h1{font-size:1.35rem;letter-spacing:-.01em;margin-right:auto;display:flex;align-items:center;gap:10px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:.78rem;font-weight:600;background:var(--surface-2);white-space:nowrap}
+.chip.paper{background:var(--warn-bg);color:var(--warn)} .chip.live{background:var(--loss);color:#fff}
+.chip.ok{background:var(--gain-bg);color:var(--gain)} .chip.bad{background:var(--loss-bg);color:var(--loss)}
+.btn{border:1px solid var(--line);background:var(--surface);color:var(--fg);padding:6px 12px;border-radius:8px;font:inherit;font-weight:500;cursor:pointer}
+.btn:hover{border-color:var(--muted)} .btn.pri{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.red{background:var(--loss);border-color:var(--loss);color:#fff} .btn.sm{padding:3px 9px;font-size:.82rem}
+.btn:disabled{opacity:.5;cursor:default}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.kpi{background:var(--surface);padding:12px 16px;min-width:0}
+.kpi b{display:block;font-family:var(--f-num);font-size:1.3rem;font-weight:500}
+.lbl{font-size:.72rem;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:600}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);min-width:0}
+.ph{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--line)}
+.ph h2{font-size:1rem}
+.grid2{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px;align-items:start}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th,td{padding:8px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600;white-space:nowrap}
+tbody tr:last-child td{border-bottom:0}
+td.r,th.r{text-align:right}
+.tk{font-family:var(--f-num);font-size:.75rem;padding:2px 6px;border-radius:5px;background:var(--surface-2);border:1px solid var(--line)}
+.bar{position:relative;width:110px;height:8px;border-radius:4px;background:var(--surface-2);display:inline-block;vertical-align:middle;margin-left:8px}
+.bar i{position:absolute;inset:0 auto 0 0;border-radius:4px;background:var(--hot)}
+.bar s{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--fg);opacity:.6}
+.pill{display:inline-block;font-size:.72rem;padding:1px 7px;border-radius:999px;background:var(--surface-2);margin:1px 3px 1px 0;white-space:nowrap}
+.st-rumor{color:var(--hot);font-weight:600} .st-confirmed{color:var(--loss);font-weight:600} .st-quiet{color:var(--muted)}
+.ev{font-size:.82rem;color:var(--muted);max-width:420px}
+.ev a{color:var(--accent)}
+tr.click{cursor:pointer} tr.click:hover{background:var(--surface-2)}
+.appr{display:flex;flex-direction:column}
+.appr .it{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line)}
+.appr .it:last-child{border-bottom:0}
+.empty{padding:20px 16px;color:var(--muted)}
+.src{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;padding:12px 16px}
+.src div{border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:.84rem}
+.log{max-height:320px;overflow:auto;font-family:var(--f-num);font-size:.78rem;padding:8px 16px}
+.log div{padding:2px 0;border-bottom:1px dashed var(--line)}
+.log .warn{color:var(--warn)} .log .error{color:var(--loss)}
+canvas{width:100%;height:200px;display:block}
+textarea{width:100%;min-height:80px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font-family:var(--f-num);font-size:.8rem;padding:8px}
+.box{padding:12px 16px;display:flex;flex-direction:column;gap:8px}
+.lim{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:4px 16px;padding:12px 16px;font-size:.85rem}
+.banner{padding:12px 16px;border-radius:var(--r);background:var(--warn-bg)}
+.banner.red{background:var(--loss-bg)}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--fg);width:min(760px,calc(100vw - 24px));max-height:85vh;padding:0}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+.dlg-h{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line)}
+.dlg-b{padding:8px 16px 16px;overflow:auto;max-height:70vh}
+.evrow{padding:8px 0;border-bottom:1px solid var(--line);font-size:.86rem}
+.evrow small{color:var(--muted)}
+@media (max-width:900px){.grid2{grid-template-columns:1fr}.kpis{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>🤖 Depotbot</h1>
+    <span class="chip" id="cMode">–</span>
+    <span class="chip" id="cMarket">–</span>
+    <span class="chip" id="cApproval">–</span>
+    <button class="btn red" id="bHalt">Not-Aus</button>
+  </header>
+  <div id="banners"></div>
+
+  <section class="kpis">
+    <div class="kpi"><span class="lbl">Depotwert</span><b id="kEq">–</b><span class="muted" id="kCash"></span></div>
+    <div class="kpi"><span class="lbl">Heute</span><b id="kDay">–</b></div>
+    <div class="kpi"><span class="lbl">Positionen</span><b id="kPos">–</b><span class="muted" id="kPosSub"></span></div>
+    <div class="kpi"><span class="lbl">Budget genutzt</span><b id="kBud">–</b><span class="muted" id="kBudSub"></span></div>
+  </section>
+
+  <section class="panel">
+    <div class="ph"><h2>Offene Freigaben</h2><span class="muted">gelten 20 Minuten · auch per iPhone-Push</span></div>
+    <div class="appr" id="appr"></div>
+  </section>
+
+  <section class="panel">
+    <div class="ph"><h2>Gerüchte-Kandidaten</h2><span class="muted" id="sigSub"></span></div>
+    <div class="tw"><table>
+      <thead><tr><th>Aktie</th><th>Gerüchte-Wert</th><th>Zustand</th><th>Bausteine</th><th>Wichtigster Hinweis</th></tr></thead>
+      <tbody id="sig"></tbody></table></div>
+    <div class="empty" id="sigEmpty" hidden>Noch keine Kandidaten. Die Quellen sammeln; nach den ersten Durchläufen erscheinen hier Aktien mit Auffälligkeiten.</div>
+  </section>
+
+  <div class="grid2">
+    <section class="panel">
+      <div class="ph"><h2>Positionen</h2></div>
+      <div class="tw"><table>
+        <thead><tr><th>Aktie</th><th class="r">Stück</th><th class="r">Einstand</th><th class="r">Kurs</th><th class="r">G/V</th><th>Ausstieg</th></tr></thead>
+        <tbody id="pos"></tbody></table></div>
+      <div class="empty" id="posEmpty" hidden>Keine offenen Positionen.</div>
+    </section>
+    <section class="panel">
+      <div class="ph"><h2>Entwicklung</h2><span class="muted">Bot vs. S&amp;P 500 (SPY)</span></div>
+      <div style="padding:10px 12px"><canvas id="perf"></canvas></div>
+      <div class="muted" style="padding:0 16px 12px;font-size:.8rem" id="perfTxt"></div>
+    </section>
+  </div>
+
+  <section class="panel">
+    <div class="ph"><h2>Letzte Trades</h2></div>
+    <div class="tw"><table><thead><tr><th>Zeit</th><th>Aktie</th><th>Art</th><th class="r">Stück</th><th class="r">Kurs</th><th>Grund</th></tr></thead><tbody id="trades"></tbody></table></div>
+    <div class="empty" id="tradesEmpty" hidden>Noch keine Trades.</div>
+  </section>
+
+  <div class="grid2">
+    <section class="panel">
+      <div class="ph"><h2>Quellen</h2></div>
+      <div class="src" id="src"></div>
+      <div class="ph" style="border-top:1px solid var(--line)"><h2>Protokoll</h2></div>
+      <div class="log" id="log"></div>
+    </section>
+    <section class="panel">
+      <div class="ph"><h2>Gerüchte-Radar übernehmen</h2></div>
+      <div class="box">
+        <span class="muted">In Claude auf der Seite „Gerüchte-Radar“ auf „Für Depotblick kopieren“ tippen und hier einfügen. Die Einschätzung zählt dann als eigener Baustein.</span>
+        <textarea id="imp" placeholder='{"app":"Gerüchte-Radar", …}'></textarea>
+        <div><button class="btn pri" id="bImp">Übernehmen</button> <span id="impMsg" class="muted"></span></div>
+      </div>
+      <div class="ph" style="border-top:1px solid var(--line)"><h2>Regeln &amp; Grenzen</h2><span class="muted">änderbar in der App-Konfiguration</span></div>
+      <div class="lim" id="lim"></div>
+      <div class="box" id="tokBox" hidden><span class="lbl">Zugangsschlüssel für Depotblick</span><code class="num" id="tok"></code></div>
+    </section>
+  </div>
+</div>
+
+<dialog id="dlg"><div class="dlg-h"><h2 id="dT">–</h2><button class="btn sm" onclick="dlg.close()">Schließen</button></div><div class="dlg-b" id="dB"></div></dialog>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const usd = v => v == null || isNaN(v) ? "–" : new Intl.NumberFormat("de-DE", { style: "currency", currency: "USD" }).format(v);
+const pct = v => v == null || isNaN(v) ? "–" : (v > 0 ? "+" : "") + v.toFixed(1).replace(".", ",") + " %";
+const cl = v => v > 0 ? "up" : v < 0 ? "down" : "";
+const ago = ts => { const m = Math.round((Date.now() / 1000 - ts) / 60); return m < 1 ? "gerade" : m < 60 ? `vor ${m} Min.` : m < 1440 ? `vor ${Math.round(m / 60)} Std.` : `vor ${Math.round(m / 1440)} T.`; };
+const api = async (p, opt) => { const r = await fetch("api/" + p, opt); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status); return r.json(); };
+const post = (p, b) => api(p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
+const LBL = { social: "Reddit", filing: "SEC", news: "News-Gerücht", volume: "Volumen", claude: "Radar" };
+const SRC = { edgar: "SEC EDGAR", apewisdom: "ApeWisdom", news: "Nachrichten", volume: "Volumen", reddit: "Reddit-API" };
+let status = null, armed = false;
+
+async function loadStatus() {
+  status = await api("status");
+  const s = status;
+  $("#cMode").textContent = s.mode === "live" ? "ECHTGELD" : "Testkonto"; $("#cMode").className = "chip " + (s.mode === "live" ? "live" : "paper");
+  $("#cMarket").textContent = s.market_open ? "US-Markt offen" : "US-Markt geschlossen"; $("#cMarket").className = "chip " + (s.market_open ? "ok" : "");
+  $("#cApproval").textContent = { approve: "Freigabe per Push", auto: "Vollautomatisch", signal: "Nur Signale" }[s.approval];
+  $("#bHalt").textContent = s.halted ? "Weiterhandeln" : "Not-Aus"; $("#bHalt").className = "btn " + (s.halted ? "pri" : "red");
+  const b = [];
+  if (!s.alpaca) b.push(`<div class="banner">Alpaca ist noch nicht eingerichtet. Der Bot sammelt und bewertet Gerüchte, handelt aber nicht. Trag Key-ID und Secret in der App-Konfiguration ein.</div>`);
+  if (s.halted) b.push(`<div class="banner red"><b>Not-Aus aktiv</b> seit ${new Date(s.halted.ts * 1000).toLocaleString("de-DE")} (${esc(s.halted.reason)}). Keine neuen Käufe; Ausstiege laufen weiter.</div>`);
+  if (s.loss_halt) b.push(`<div class="banner red">Tagesverlust-Limit erreicht: heute keine neuen Käufe.</div>`);
+  if (!s.reddit_api) b.push(`<div class="banner">Reddit läuft über ApeWisdom (nur Erwähnungszahlen). Mit eigenem Reddit-Zugang liest der Bot die Beiträge selbst.</div>`);
+  $("#banners").innerHTML = b.join("");
+  const a = s.account;
+  $("#kEq").textContent = a ? usd(+a.equity) : "–"; $("#kCash").textContent = a ? `Bargeld ${usd(+a.cash)}` : "";
+  $("#kDay").textContent = a ? (s.day_pl > 0 ? "+" : "") + usd(s.day_pl) : "–"; $("#kDay").className = cl(s.day_pl);
+  $("#src").innerHTML = Object.entries(s.collectors).map(([k, v]) => `<div><b>${SRC[k] || k}</b><br><span class="${v.ok ? "up" : v.ok === false ? "down" : "muted"}">${v.ok ? "läuft" : v.ok === false ? "Fehler" : "startet"}</span> · <span class="muted">${v.last ? ago(v.last) : "–"}${v.new ? ` · ${v.new} neu` : ""}</span>${v.error ? `<br><small class="down">${esc(v.error)}</small>` : ""}</div>`).join("");
+  const L = s.limits, rows = [["Budget", usd(L.budget_usd)], ["Pro Aktie max.", usd(L.max_per_position_usd)], ["Positionen max.", L.max_positions], ["Käufe pro Tag max.", L.max_new_per_day],
+    ["Tagesverlust-Limit", usd(L.daily_loss_limit_usd)], ["Stop-Loss", L.stop_loss_pct + " %"], ["Gewinnziel", L.take_profit_pct + " %"], ["Trailing-Stop", `ab +${L.trailing_start_pct} %, ${L.trailing_pct} % vom Hoch`],
+    ["Haltedauer max.", L.max_hold_days + " Handelstage"], ["Kaufschwelle", `Wert ≥ ${L.entry_score}, ≥ ${L.min_signal_types} Signaltypen`], ["Nicht hinterherlaufen", `< ${L.max_run_up_pct} % in 5 Tagen`], ["Mindestkurs", usd(L.min_price_usd)],
+    ["Claude-Prüfung", s.ai ? "an" : "aus"]];
+  $("#lim").innerHTML = rows.map(([k, v]) => `<div><span class="muted">${k}:</span> ${v}</div>`).join("");
+  if (s.api_token) { $("#tokBox").hidden = false; $("#tok").textContent = s.api_token; }
+}
+
+async function loadSignals() {
+  const d = await api("signals");
+  $("#sigSub").textContent = `Kaufschwelle ${d.entry_score} · Linie im Balken`;
+  $("#sigEmpty").hidden = d.signals.length > 0;
+  $("#sig").innerHTML = d.signals.map(x => {
+    const st = { rumor: "Gerücht", confirmed: "Bestätigt (sell the news)", quiet: "ruhig" }[x.state];
+    const parts = Object.entries(x.parts).filter(([, v]) => v > 0).map(([k, v]) => `<span class="pill">${LBL[k]} ${Math.round(v)}</span>`).join("");
+    const e = (x.state === "confirmed" ? x.confirmed : x.evidence)[0];
+    const note = x.skip ? `<br><small>übersprungen: ${esc(x.skip.why)}</small>` : x.ai ? `<br><small>Claude: ${esc(x.ai.verdict)} – ${esc(x.ai.summary)}</small>` : "";
+    return `<tr class="click" data-t="${esc(x.ticker)}"><td><span class="tk">${esc(x.ticker)}</span> ${esc((x.name || "").slice(0, 28))}</td>
+      <td class="num">${x.score.toFixed(0)}<span class="bar"><i style="width:${x.score}%"></i><s style="left:${d.entry_score}%"></s></span></td>
+      <td class="st-${x.state}">${st}</td><td>${parts}</td>
+      <td class="ev">${e ? `${e.url ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.title.slice(0, 110))}</a>` : esc(e.title.slice(0, 110))} <span class="muted">· ${ago(e.ts)}</span>` : ""}${note}</td></tr>`;
+  }).join("");
+}
+
+async function loadPositions() {
+  const d = await api("positions");
+  const s = status?.limits || {};
+  $("#posEmpty").hidden = d.positions.length > 0;
+  $("#kPos").textContent = d.positions.length; $("#kPosSub").textContent = d.orders.length ? `${d.orders.length} offene Orders` : "";
+  const inv = d.positions.reduce((a, p) => a + +p.market_value, 0);
+  $("#kBud").textContent = s.budget_usd ? Math.round(inv / s.budget_usd * 100) + " %" : "–"; $("#kBudSub").textContent = `${usd(inv)} von ${usd(s.budget_usd)}`;
+  $("#pos").innerHTML = d.positions.map(p => {
+    const g = +p.unrealized_plpc * 100, m = p.meta || {};
+    const days = m.entry_ts ? Math.floor((Date.now() / 1000 - m.entry_ts) / 86400) : "?";
+    return `<tr><td><span class="tk">${esc(p.symbol)}</span><br><small class="muted">${esc((m.reason || "").slice(0, 60))}</small></td>
+      <td class="r num">${(+p.qty).toLocaleString("de-DE")}</td><td class="r num">${usd(+p.avg_entry_price)}</td><td class="r num">${usd(+p.current_price)}</td>
+      <td class="r num ${cl(g)}">${usd(+p.unrealized_pl)}<br>${pct(g)}</td>
+      <td><small>Stop ${usd(p.avg_entry_price * (1 - s.stop_loss_pct / 100))} · Ziel ${usd(p.avg_entry_price * (1 + s.take_profit_pct / 100))}<br>Hoch ${usd(m.high_price)} · seit ${days} T.</small></td></tr>`;
+  }).join("");
+}
+
+async function loadApprovals() {
+  const d = await api("approvals");
+  const pend = d.approvals.filter(a => a.status === "pending");
+  const last = d.approvals.filter(a => a.status !== "pending").slice(0, 6);
+  const S = { approved: "gekauft", rejected: "abgelehnt", expired: "verfallen", stale: "Kurs davongelaufen", signal: "nur Signal" };
+  $("#appr").innerHTML = (pend.length ? pend.map(a => `<div class="it"><span class="tk">${esc(a.ticker)}</span><b>${a.qty} Stk × ${usd(a.limit_price)}</b><span class="muted" style="flex:1 1 300px">${esc(a.reason)}</span><span class="muted">${ago(a.ts)}</span>
+      <button class="btn pri sm" data-ok="${a.id}">Kaufen</button><button class="btn sm" data-no="${a.id}">Ablehnen</button></div>`).join("") : `<div class="empty">Keine offenen Freigaben.</div>`)
+    + last.map(a => `<div class="it muted"><span class="tk">${esc(a.ticker)}</span>${a.qty} Stk × ${usd(a.limit_price)} · ${S[a.status] || a.status} · ${ago(a.ts)}</div>`).join("");
+}
+
+async function loadTrades() {
+  const d = await api("trades");
+  $("#tradesEmpty").hidden = d.trades.length > 0;
+  $("#trades").innerHTML = d.trades.slice(0, 30).map(t => `<tr><td class="num">${new Date(t.ts * 1000).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</td>
+    <td><span class="tk">${esc(t.ticker)}</span></td><td class="${t.side === "buy" ? "up" : "down"}">${t.side === "buy" ? "Kauf" : "Verkauf"}</td>
+    <td class="r num">${t.qty}</td><td class="r num">${usd(t.price)}</td><td class="ev">${esc(t.reason)}</td></tr>`).join("");
+}
+
+async function loadLog() {
+  const d = await api("log");
+  $("#log").innerHTML = d.log.filter(l => l.level !== "debug").map(l => `<div class="${l.level}">${new Date(l.ts * 1000).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} ${esc(l.msg)}</div>`).join("");
+}
+
+async function loadPerf() {
+  if (!status?.alpaca) { $("#perfTxt").textContent = "Erscheint, sobald Alpaca eingerichtet ist."; return; }
+  try {
+    const d = await api("performance?period=1M");
+    const h = d.history, eq = (h.equity || []).map((v, i) => ({ t: h.timestamp[i] * 1000, v })).filter(x => x.v);
+    const spy = d.spy.map(b => ({ t: Date.parse(b.t), v: b.c }));
+    if (eq.length < 2) { $("#perfTxt").textContent = "Noch zu wenig Verlauf (ab dem zweiten Handelstag)."; return; }
+    const norm = a => a.map(x => ({ t: x.t, v: x.v / a[0].v * 100 - 100 }));
+    const A = norm(eq), B = norm(spy.filter(x => x.t >= eq[0].t - 86400e3));
+    draw($("#perf"), [{ pts: A, col: getComputedStyle(document.documentElement).getPropertyValue("--accent") }, { pts: B, col: getComputedStyle(document.documentElement).getPropertyValue("--muted"), dash: true }]);
+    $("#perfTxt").innerHTML = `Bot <b class="${cl(A.at(-1).v)}">${pct(A.at(-1).v)}</b> · S&amp;P 500 <b class="${cl(B.at(-1)?.v)}">${pct(B.at(-1)?.v)}</b> im letzten Monat`;
+  } catch (e) { $("#perfTxt").textContent = "Entwicklung nicht abrufbar: " + e.message; }
+}
+function draw(cv, series) {
+  const w = cv.clientWidth, h = cv.clientHeight, dpr = devicePixelRatio || 1; cv.width = w * dpr; cv.height = h * dpr;
+  const c = cv.getContext("2d"); c.scale(dpr, dpr);
+  const all = series.flatMap(s => s.pts); if (!all.length) return;
+  const t0 = Math.min(...all.map(p => p.t)), t1 = Math.max(...all.map(p => p.t));
+  let lo = Math.min(0, ...all.map(p => p.v)), hi = Math.max(0, ...all.map(p => p.v)); const pad = (hi - lo) * .1 || 1; lo -= pad; hi += pad;
+  const X = t => 4 + (t - t0) / (t1 - t0 || 1) * (w - 50), Y = v => 6 + (hi - v) / (hi - lo) * (h - 12);
+  c.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue("--line"); c.beginPath(); c.moveTo(0, Y(0)); c.lineTo(w - 44, Y(0)); c.stroke();
+  c.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--muted"); c.font = "11px ui-monospace,monospace";
+  [hi - pad, 0, lo + pad].forEach(v => c.fillText((v > 0 ? "+" : "") + v.toFixed(1) + "%", w - 42, Y(v) + 4));
+  for (const s of series) { c.strokeStyle = s.col; c.lineWidth = s.dash ? 1.2 : 2; c.setLineDash(s.dash ? [4, 3] : []); c.beginPath(); s.pts.forEach((p, i) => i ? c.lineTo(X(p.t), Y(p.v)) : c.moveTo(X(p.t), Y(p.v))); c.stroke(); }
+  c.setLineDash([]);
+}
+
+async function openTicker(t) {
+  const d = await api("ticker/" + encodeURIComponent(t));
+  $("#dT").textContent = `${d.ticker} · ${d.name || ""}`;
+  const SL = { reddit: "Reddit", apewisdom: "ApeWisdom", edgar_13d: "SEC 13D", edgar_form4: "SEC Form 4", edgar_8k: "SEC 8-K", news: "News", volume: "Volumen", claude: "Gerüchte-Radar" };
+  $("#dB").innerHTML = (d.score ? `<p>Gerüchte-Wert <b>${d.score.score}</b> · ${Object.entries(d.score.parts).map(([k, v]) => `${LBL[k]} ${Math.round(v)}`).join(" · ")}</p>` : "")
+    + d.events.map(e => `<div class="evrow"><small>${new Date(e.ts * 1000).toLocaleString("de-DE")} · ${SL[e.source] || e.source} · ${esc(e.kind)}</small><br>
+      ${e.url ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.title)}</a>` : esc(e.title)}${e.data?.excerpt ? `<br><small>${esc(e.data.excerpt.slice(0, 280))}</small>` : ""}</div>`).join("");
+  $("#dlg").showModal();
+}
+
+$("#sig").addEventListener("click", e => { const r = e.target.closest("[data-t]"); if (r && !e.target.closest("a")) openTicker(r.dataset.t); });
+$("#appr").addEventListener("click", async e => {
+  const ok = e.target.closest("[data-ok]"), no = e.target.closest("[data-no]"); if (!ok && !no) return;
+  e.target.disabled = true;
+  const r = await post("decide", { id: (ok || no).dataset.ok || (ok || no).dataset.no, approve: !!ok }).catch(x => ({ result: x.message }));
+  e.target.textContent = r.result; setTimeout(refresh, 800);
+});
+$("#bHalt").onclick = async () => {
+  if (status?.halted) { await post("halt", { halt: false }); return refresh(); }
+  if (!armed) { armed = true; $("#bHalt").textContent = "Wirklich stoppen?"; setTimeout(() => { armed = false; loadStatus(); }, 4000); return; }
+  armed = false; await post("halt", { halt: true, reason: "über das Dashboard" }); refresh();
+};
+$("#bImp").onclick = async () => {
+  try { const r = await post("claude-import", { text: $("#imp").value }); $("#impMsg").textContent = `${r.imported} Einträge übernommen`; $("#imp").value = ""; setTimeout(loadSignals, 1500); }
+  catch (e) { $("#impMsg").textContent = e.message; }
+};
+async function refresh() {
+  try { await loadStatus(); } catch (e) { $("#banners").innerHTML = `<div class="banner red">Bot nicht erreichbar: ${esc(e.message)}</div>`; return; }
+  await Promise.allSettled([loadSignals(), loadPositions(), loadApprovals(), loadTrades(), loadLog()]);
+}
+refresh().then(loadPerf);
+setInterval(refresh, 20000); setInterval(loadPerf, 600000);
+</script>
+</body>
+</html>

@@ -1,0 +1,79 @@
+configuration:
+  alpaca_key_id:
+    name: Alpaca Key-ID
+    description: Aus dem Alpaca-Dashboard unter „API Keys“. Beim Testkonto beginnt sie mit PK.
+  alpaca_secret:
+    name: Alpaca Secret
+    description: Wird nur einmal beim Erzeugen angezeigt.
+  alpaca_mode:
+    name: Konto
+    description: paper = Testkonto mit Spielgeld, live = echtes Geld. Erst nach mehreren Wochen Test umstellen.
+  approval_mode:
+    name: Freigabe
+    description: signal = nur Hinweise, approve = Kauf erst nach „Kaufen“ in der Push-Nachricht, auto = vollautomatisch. Verkäufe laufen in approve und auto automatisch.
+  notify_service:
+    name: Push-Dienst
+    description: Home-Assistant-Dienst für dein iPhone, z. B. notify.mobile_app_iphone_von_kim
+  budget_usd:
+    name: Gesamtbudget (USD)
+    description: Mehr als diesen Betrag investiert der Bot nie gleichzeitig.
+  max_per_position_usd:
+    name: Höchstbetrag pro Aktie (USD)
+  max_positions:
+    name: Höchstzahl Positionen
+  max_new_per_day:
+    name: Neue Käufe pro Tag (max.)
+  daily_loss_limit_usd:
+    name: Tagesverlust-Limit (USD)
+    description: Wird es erreicht, kauft der Bot bis zum nächsten Handelstag nichts mehr.
+  stop_loss_pct:
+    name: Stop-Loss (%)
+    description: Liegt als Order beim Broker und greift auch, wenn der Bot nicht läuft.
+  take_profit_pct:
+    name: Gewinnziel (%)
+  trailing_start_pct:
+    name: Trailing-Stop ab Gewinn (%)
+  trailing_pct:
+    name: Trailing-Abstand vom Hoch (%)
+  max_hold_days:
+    name: Maximale Haltedauer (Handelstage)
+  entry_score:
+    name: Kaufschwelle (Gerüchte-Wert 0–100)
+  min_signal_types:
+    name: Mindestzahl verschiedener Signaltypen
+    description: Reddit, SEC-Meldung, News-Gerücht, Volumen, Gerüchte-Radar. 2 verhindert Käufe aufgrund einer einzigen Quelle.
+  max_run_up_pct:
+    name: Nicht kaufen nach Anstieg über (% in 5 Tagen)
+  min_price_usd:
+    name: Mindestkurs (USD)
+  reddit_client_id:
+    name: Reddit Client-ID (optional)
+  reddit_client_secret:
+    name: Reddit Secret (optional)
+  reddit_username:
+    name: Reddit-Benutzername (optional)
+  sec_contact_email:
+    name: Kontakt-E-Mail für die SEC
+    description: Die SEC verlangt eine Kontaktadresse im Abruf. Wird nur dorthin gesendet.
+  anthropic_api_key:
+    name: Anthropic-API-Key (optional)
+    description: Für die Claude-Prüfung jedes Kaufkandidaten. Ohne Key entscheiden nur die Regeln.
+  anthropic_model:
+    name: Claude-Modell
+  max_ai_checks_per_day:
+    name: Claude-Prüfungen pro Tag (max.)
+  api_token:
+    name: Zugangsschlüssel für Depotblick (optional)
+    description: Leer lassen, dann wird einer erzeugt. Steht in der Bot-Oberfläche unten rechts.
+network:
+  8099/tcp: Bot-Daten für Depotblick im Heimnetz
+  momentum_max_position_usd:
+    name: Momentum – Höchstbetrag pro Aktie (USD)
+    description: Größere Position bei starkem Momentum. 0 oder gleich dem normalen Höchstbetrag schaltet Momentum aus. Gesamtbudget gilt weiter.
+  momentum_score:
+    name: Momentum – Mindest-Gerüchte-Wert
+  momentum_min_rvol:
+    name: Momentum – Mindest-Volumen (× Durchschnitt)
+  momentum_min_ai_confidence:
+    name: Momentum – Mindest-Sicherheit der Claude-Prüfung (1–5)
+    description: Ohne Anthropic-API-Key gibt es keine Momentum-Käufe.

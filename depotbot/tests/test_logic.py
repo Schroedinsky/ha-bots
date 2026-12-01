@@ -1,0 +1,199 @@
+"""Prüft die Bot-Logik mit nachgebauten Daten (ohne Netz): Ticker-Erkennung, Texte, EDGAR-Auswertung, Score, Handelsregeln."""
+import asyncio
+import json
+import os
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from app import scoring  # noqa: E402
+from app.collectors.edgar import parse_feed, parse_form4  # noqa: E402
+from app.collectors.reddit import Reddit  # noqa: E402
+from app.db import DB  # noqa: E402
+from app.textsignals import classify_headline, forum_rumor, sentiment  # noqa: E402
+from app.tickers import TickerBook  # noqa: E402
+from app import trader as trader_mod  # noqa: E402
+
+OK = 0
+
+
+def check(cond, msg):
+    global OK
+    if not cond:
+        raise AssertionError(msg)
+    OK += 1
+
+
+tmp = Path(tempfile.mkdtemp())
+book = TickerBook(tmp)
+book._ingest({str(i): r for i, r in enumerate([
+    {"cik_str": 1, "ticker": "CMG", "title": "Chipotle Mexican Grill"}, {"cik_str": 2, "ticker": "MAT", "title": "Mattel"},
+    {"cik_str": 3, "ticker": "PTC", "title": "PTC Inc"}, {"cik_str": 4, "ticker": "AAPL", "title": "Apple"},
+    {"cik_str": 5, "ticker": "ALL", "title": "Allstate"}, {"cik_str": 6, "ticker": "F", "title": "Ford"},
+    {"cik_str": 7, "ticker": "DD", "title": "DuPont"}, {"cik_str": 8, "ticker": "BULL", "title": "Webull"},
+])})
+
+# --- Ticker-Erkennung
+check(book.extract("Loading $CMG calls, buyout incoming") == {"CMG"}, "Cashtag")
+check(book.extract("ALL IN on MAT, DD below") == {"MAT"}, "Stoppwörter ALL/DD")
+check(book.extract("$F is cheap, F alone not") == {"F"}, "Einbuchstabe nur mit $")
+check(book.extract("I think PTC") == {"PTC"}, "Großbuchstaben")
+
+# --- Texte
+check(classify_headline("Starbucks has explored a takeover of Chipotle, people familiar say") == "rumor", "Gerücht")
+check(classify_headline("Schneider Electric agrees to acquire PTC for $205 a share") == "confirmed", "bestätigt")
+check(classify_headline("Mattel reportedly in talks; deal could be announced") == "rumor", "Gerücht 2")
+check(classify_headline("Apple unveils new iPhone") is None, "neutral")
+check(forum_rumor("heard a buyout rumor on MAT"), "Forum-Gerücht")
+check(sentiment("buying calls 🚀🚀") == 1 and sentiment("puts on this, overvalued") == -1, "Stimmung")
+
+# --- EDGAR
+atom = """<?xml version="1.0" encoding="ISO-8859-1" ?><feed xmlns="http://www.w3.org/2005/Atom">
+<entry><title>SCHEDULE 13D - Mattel (0000000002) (Subject)</title><link rel="alternate" type="text/html" href="https://www.sec.gov/x-index.htm"/>
+<summary type="html"> &lt;b&gt;Filed:&lt;/b&gt; 2026-11-24 &lt;b&gt;AccNo:&lt;/b&gt; 0001234567-26-000001 &lt;b&gt;Size:&lt;/b&gt; 30 KB</summary><updated>2026-11-24T10:00:00-05:00</updated></entry>
+<entry><title>SCHEDULE 13D - Big Fund LP (0000099999) (Filed by)</title><link href="https://www.sec.gov/y"/><summary>AccNo:&lt;/b&gt; 0001234567-26-000001</summary><updated>2026-11-24T10:00:00-05:00</updated></entry>
+<entry><title>8-K - PTC Inc (0000000003) (Filer)</title><link href="https://www.sec.gov/z"/><summary type="html">&lt;b&gt;AccNo:&lt;/b&gt; 0000000003-26-000009 Item 1.01: Entry into a Material Definitive Agreement Item 9.01</summary><updated>2026-11-24T11:00:00-05:00</updated></entry>
+</feed>"""
+fs = list(parse_feed(atom))
+check(len(fs) == 3 and fs[0]["role"] == "Subject" and fs[0]["cik"] == 2 and fs[0]["acc"] == "0001234567-26-000001", "Atom 13D")
+check(fs[2]["items"] == ["1.01", "9.01"], "8-K Items")
+f4 = """<ownershipDocument><reportingOwner><reportingOwnerId><rptOwnerName>Doe Jane</rptOwnerName></reportingOwnerId>
+<reportingOwnerRelationship><isDirector>1</isDirector><isOfficer>1</isOfficer><officerTitle>CEO</officerTitle></reportingOwnerRelationship></reportingOwner>
+<nonDerivativeTable><nonDerivativeTransaction><transactionCoding><transactionCode>P</transactionCode></transactionCoding>
+<transactionAmounts><transactionShares><value>10000</value></transactionShares><transactionPricePerShare><value>15.5</value></transactionPricePerShare></transactionAmounts></nonDerivativeTransaction>
+<nonDerivativeTransaction><transactionCoding><transactionCode>S</transactionCode></transactionCoding>
+<transactionAmounts><transactionShares><value>500</value></transactionShares><transactionPricePerShare><value>16</value></transactionPricePerShare></transactionAmounts></nonDerivativeTransaction></nonDerivativeTable></ownershipDocument>"""
+info = parse_form4(f4)
+check(info["value"] == 155000 and "CEO" in info["role"] and info["owner"] == "Doe Jane", "Form 4 Kauf")
+
+# --- Score
+db = DB(tmp / "t.sqlite")
+now = time.time()
+db.add_event("edgar:a:MAT", now - 3600, "MAT", "edgar_13d", "stake", 1, "SCHEDULE 13D: Mattel", "u", {"amendment": False})
+db.add_event("news:1:MAT", now - 7200, "MAT", "news", "rumor", 1, "Mattel reportedly in talks with Authentic Brands", "u", {})
+for i in range(12):
+    db.add_event(f"reddit:t3_{i}:MAT", now - 600 * i, "MAT", "reddit", "rumor_post" if i < 4 else "mention", 2, "MAT buyout?", "u", {"sent": 1, "comment": False})
+db.add_event("news:2:PTC", now - 1800, "PTC", "news", "confirmed", 1, "Schneider agrees to acquire PTC for $205", "u", {})
+db.add_event("news:3:PTC", now - 86400, "PTC", "news", "rumor", 1, "PTC in advanced talks", "u", {})
+db.set("volstats", {"MAT": {"rvol": 3.4, "run5": 6.0, "price": 15.2, "ts": now}})
+sc = scoring.compute(db, now=now, history_days=0)
+check(sc["MAT"]["state"] == "rumor" and sc["MAT"]["types"] >= 3 and sc["MAT"]["score"] >= 60, f"MAT-Score {sc['MAT']}")
+check(sc["PTC"]["state"] == "confirmed", f"PTC bestätigt {sc['PTC']}")
+scoring.store(db, sc)
+
+
+# --- Handelsregeln mit nachgebautem Broker
+class FakeHA:
+    ready = True
+    def __init__(self): self.handlers, self.sent = [], []
+    async def notify(self, title, message, **kw): self.sent.append((title, message, kw))
+    async def set_sensor(self, *a): pass
+
+
+class FakeBroker:
+    def __init__(self): self.orders_sent, self.closed, self.pos = [], [], []
+    async def account(self): return {"equity": "100000", "last_equity": "100050", "buying_power": "100000", "cash": "100000"}
+    async def clock(self): return {"is_open": True, "next_close": "2099-01-01T16:00:00-05:00"}
+    async def positions(self): return self.pos
+    async def open_orders(self): return []
+    async def asset(self, s): return {"tradable": True, "status": "active"}
+    async def snapshots(self, syms): return {s: {"latestTrade": {"p": 15.2}, "latestQuote": {"ap": 15.22}, "dailyBar": {"c": 15.2}} for s in syms}
+    async def daily_bars(self, syms, days=10): return {}
+    async def buy_bracket(self, *a): self.orders_sent.append(a); return {"id": "o1"}
+    async def close_position(self, s): self.closed.append(s); return {}
+
+
+class Settings:
+    def __init__(self, mode):
+        self.raw = dict(approval_mode=mode, budget_usd=2000, max_per_position_usd=300, max_positions=6, max_new_per_day=3,
+                        daily_loss_limit_usd=100, stop_loss_pct=8, take_profit_pct=20, trailing_start_pct=10, trailing_pct=7,
+                        max_hold_days=10, entry_score=45, min_signal_types=2, max_run_up_pct=30, min_price_usd=2, notify_service="notify.x")
+        self.ai_ready = False; self.live = False
+    def __getattr__(self, k): return self.raw[k]
+
+
+class Ctx:
+    def __init__(self, mode):
+        self.settings = Settings(mode); self.db = DB(tmp / f"{mode}-{time.time_ns()}.sqlite"); self.ha = FakeHA(); self.broker = FakeBroker()
+        self.tickers = book; self.market_open = True; self.day_pl = 0
+
+
+trader_mod.Trader._entry_window = lambda self, clock: True
+
+
+async def run():
+    # Freigabe-Modus: Vorschlag per Push, nach „Kaufen“ geht die Bracket-Order raus
+    c = Ctx("approve"); t = trader_mod.Trader(c)
+    await t.tick(sc)
+    appr = c.db.q("SELECT * FROM approvals WHERE status='pending'")
+    check(len(appr) == 1 and appr[0]["ticker"] == "MAT", f"Freigabe angefragt {appr}")
+    check(appr[0]["qty"] == 19 and abs(appr[0]["limit_price"] - 15.28) < 0.01, f"Stückzahl/Limit {appr[0]}")
+    check(any("DEPOTBOT_APPROVE_" in a["action"] for a in c.ha.sent[-1][2]["actions"]), "Push mit Knöpfen")
+    check(not any(a["ticker"] == "PTC" for a in appr), "bestätigte Nachricht wird nicht gekauft")
+    await t.on_action("APPROVE_" + appr[0]["id"], {})
+    check(len(c.broker.orders_sent) == 1 and c.broker.orders_sent[0][0] == "MAT", "Order nach Freigabe")
+    sym, qty, lim, tp, sl, _ = c.broker.orders_sent[0]
+    check(abs(sl - lim * 0.92) < 0.02 and abs(tp - lim * 1.2) < 0.02, "Stop und Ziel")
+    # Zweiter Durchlauf: keine doppelte Anfrage
+    await t.tick(sc)
+    check(len(c.db.q("SELECT * FROM approvals WHERE ticker='MAT'")) == 1, "keine Doppel-Anfrage")
+
+    # Sell the news: gehaltene PTC-Position mit Bestätigung nach dem Kauf -> Verkauf
+    c2 = Ctx("approve"); t2 = trader_mod.Trader(c2)
+    c2.broker.pos = [{"symbol": "PTC", "qty": "2", "avg_entry_price": "180", "current_price": "203", "market_value": "406", "unrealized_plpc": "0.12"}]
+    c2.db.x("INSERT INTO positions_meta VALUES(?,?,?,?,?,?)", ("PTC", now - 3 * 3600, 180, 203, 50, "Gerücht"))
+    await t2.tick(sc)
+    check(c2.broker.closed == ["PTC"], "Sell the news")
+
+    # Not-Aus: keine neuen Käufe
+    c3 = Ctx("auto"); t3 = trader_mod.Trader(c3); t3.halt("Test")
+    await t3.tick(sc)
+    check(not c3.broker.orders_sent, "Not-Aus blockiert Käufe")
+    t3.resume(); await t3.tick(sc)
+    check(len(c3.broker.orders_sent) == 1, "Automatik kauft nach Aufheben")
+
+    # Hinterherlaufen: 5-Tage-Anstieg über Grenze -> überspringen
+    c4 = Ctx("auto"); t4 = trader_mod.Trader(c4)
+    sc2 = json.loads(json.dumps(sc)); sc2["MAT"]["vol"] = {"run5": 45}
+    await t4.tick(sc2)
+    check(not c4.broker.orders_sent and "45 %" in c4.db.get("skip:MAT")["why"], "Schutz vor Hinterherlaufen")
+
+    # Verlustlimit
+    c5 = Ctx("auto"); t5 = trader_mod.Trader(c5)
+    async def acct(): return {"equity": "99800", "last_equity": "100000", "buying_power": "1000"}
+    c5.broker.account = acct
+    await t5.tick(sc)
+    check(not c5.broker.orders_sent and c5.db.get("loss_day"), "Tagesverlust-Limit")
+
+    # Momentum: starkes Signal + Volumen + Claude 4/5 -> größere Position (600 $ statt 300 $)
+    async def ai_strong(ctx, cand): return {"verdict": "rumor", "confidence": 4, "summary": "konkret"}
+    async def ai_weak(ctx, cand): return {"verdict": "rumor", "confidence": 3, "summary": "vage"}
+    orig = trader_mod.analyst.check
+    scm = json.loads(json.dumps(sc)); scm["MAT"]["vol"] = {"rvol": 3.4, "run5": 6.0}
+    c6 = Ctx("auto"); c6.settings.ai_ready = True; c6.settings.raw.update(momentum_max_position_usd=600, momentum_score=60,
+                                                                           momentum_min_rvol=2, momentum_min_ai_confidence=4)
+    trader_mod.analyst.check = ai_strong
+    await trader_mod.Trader(c6).tick(scm)
+    check(len(c6.broker.orders_sent) == 1 and c6.broker.orders_sent[0][1] == 39, f"Momentum-Größe {c6.broker.orders_sent}")
+    check("🚀" in c6.ha.sent[-1][0], "Momentum in Push")
+    # schwache Claude-Sicherheit -> normale Größe
+    c7 = Ctx("auto"); c7.settings.ai_ready = True; c7.settings.raw.update(momentum_max_position_usd=600, momentum_score=60)
+    trader_mod.analyst.check = ai_weak
+    await trader_mod.Trader(c7).tick(scm)
+    check(c7.broker.orders_sent[0][1] == 19, "ohne Momentum normale Größe")
+    # kein Volumen -> normale Größe
+    c8 = Ctx("auto"); c8.settings.ai_ready = True; c8.settings.raw.update(momentum_max_position_usd=600, momentum_score=60)
+    trader_mod.analyst.check = ai_strong
+    scv = json.loads(json.dumps(sc)); scv["MAT"]["vol"] = {"rvol": 1.2, "run5": 6.0}
+    await trader_mod.Trader(c8).tick(scv)
+    check(c8.broker.orders_sent[0][1] == 19, "Momentum braucht Volumen")
+    # Gesamtbudget begrenzt auch Momentum
+    c9 = Ctx("auto"); c9.settings.ai_ready = True; c9.settings.raw.update(momentum_max_position_usd=600, momentum_score=60, budget_usd=400)
+    await trader_mod.Trader(c9).tick(scm)
+    check(c9.broker.orders_sent[0][1] == 26 and 26 * 15.28 <= 400, f"Budget begrenzt Momentum {c9.broker.orders_sent}")
+    trader_mod.analyst.check = orig
+
+asyncio.run(run())
+print(f"Alle {OK} Prüfungen bestanden.")
