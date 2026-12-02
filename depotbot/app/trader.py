@@ -171,6 +171,9 @@ class Trader:
                 reason = f"Sell the news: {conf[0]['title'][:120]}"
             elif high and entry and (high / entry - 1) * 100 >= s.trailing_start_pct and px <= high * (1 - s.trailing_pct / 100):
                 reason = f"Trailing-Stop: {s.trailing_pct:g} % unter Hoch ({high:.2f} $)"
+            elif s.raw.get("trump_sell_on_negative", True) and any(
+                    x["ts"] > entry_ts and x["weight"] >= 2 for x in sc.get("trump_neg", [])):
+                reason = "Trump negativ: " + [x for x in sc["trump_neg"] if x["ts"] > entry_ts][0]["title"][7:120]
             elif business_days(entry_ts, now) >= s.max_hold_days:
                 reason = f"Haltedauer von {s.max_hold_days} Handelstagen erreicht"
             elif business_days(entry_ts, now) >= 3 and sc.get("score", 0) < 10 and meta.get("reason") != "vorhanden":

@@ -50,6 +50,19 @@ Ausschalten: „Momentum – Höchstbetrag“ auf 0 setzen.
 - **Sektor-Trend:** Die 3 stärksten Sektoren der letzten 20 Handelstage (gegenüber dem S&P 500) bekommen +5 Punkte, die 3 schwächsten −5.
 - **Volumen vor der Claude-Prüfung:** Volumen und 5-Tage-Verlauf werden für jeden Kandidaten geholt und an Claude übergeben.
 
+## Trump-Meldungen (ab 1.3.0)
+
+Der Bot liest alle 2 Minuten Trumps Truth-Social-Beiträge (öffentliches Archiv trumpstruth.org). Claude ordnet jeden neuen
+Beitrag ein: börsenrelevant ja/nein, betroffene Aktien und Sektoren, positiv oder negativ, Stärke 1–3.
+
+- **Positiv über eine Aktie:** Signaltyp „Trump“ im Gerüchte-Wert (8 Punkte je Stärkestufe, max. 25).
+- **Negativ über eine Aktie:** 10 Punkte Abzug je Stärkestufe. Gehaltene Aktien werden ab Stärke 2 verkauft (abschaltbar).
+- **Sektoren:** z. B. Zölle auf Chips → Halbleiter bis −10 Punkte, klingt über 3 Tage ab.
+- **Ganzer Markt stark negativ** (z. B. neue Zölle mit Datum): für den Rest des Tages halbe Positionen, kein Momentum.
+- **Push** bei jeder relevanten Meldung, besonders laut, wenn eine Aktie im Depot betroffen ist.
+
+Ohne Anthropic-API-Key werden nur ausdrücklich genannte Ticker ($TSLA) übernommen.
+
 ## Erfolgskontrolle
 
 Die Bot-Oberfläche zeigt je Signalquelle (Reddit, News, SEC, Volumen, Gerüchte-Radar, Momentum, Trend-Bonus):

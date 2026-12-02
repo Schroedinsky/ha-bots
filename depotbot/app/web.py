@@ -70,6 +70,12 @@ def _market(ctx):
             "watchlist": ctx.settings.raw.get("watchlist", "")}
 
 
+async def h_trump(req):
+    return web.json_response({"posts": req.app["ctx"].db.get("trump_recent") or [],
+                              "sectors": req.app["ctx"].db.get("trump_sectors") or [],
+                              "warning": req.app["ctx"].db.get("trump_market_warning")})
+
+
 async def h_sources(req):
     ctx = req.app["ctx"]
     return web.json_response(await perf.compute(ctx, force=req.query.get("force") == "1"))
@@ -199,7 +205,7 @@ async def serve(ctx):
         web.get("/", h_index),
         web.get("/api/status", h_status), web.get("/api/signals", h_signals), web.get("/api/ticker/{t}", h_ticker),
         web.get("/api/positions", h_positions), web.get("/api/approvals", h_approvals), web.post("/api/decide", h_decide),
-        web.get("/api/trades", h_trades), web.get("/api/log", h_log), web.get("/api/performance", h_perf), web.get("/api/sources", h_sources),
+        web.get("/api/trades", h_trades), web.get("/api/log", h_log), web.get("/api/performance", h_perf), web.get("/api/sources", h_sources), web.get("/api/trump", h_trump),
         web.post("/api/halt", h_halt), web.post("/api/claude-import", h_claude_import),
         web.route("OPTIONS", "/{tail:.*}", lambda r: web.Response()),
     ])

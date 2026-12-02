@@ -1,5 +1,5 @@
 name: Depotbot
-version: "1.2.0"
+version: "1.3.0"
 slug: depotbot
 description: Gerüchte-Radar und Handelsbot nach „Buy the rumor, sell the news“ (Alpaca, Testkonto zuerst)
 url: https://claude.ai
@@ -53,6 +53,11 @@ options:
   watchlist: NVDA,IONQ,AMD,AVGO,TSM,MU,ARM,RGTI,QBTS,QUBT
   watchlist_bonus: 5
   sector_bonus: 5
+  trump_enabled: true
+  trump_push: true
+  trump_sell_on_negative: true
+  trump_sector_bonus: 10
+  trump_ai_checks_per_day: 40
   momentum_max_position_usd: 600
   momentum_score: 65
   momentum_min_rvol: 2
@@ -91,6 +96,11 @@ schema:
   watchlist: str?
   watchlist_bonus: float(0,30)
   sector_bonus: float(0,30)
+  trump_enabled: bool
+  trump_push: bool
+  trump_sell_on_negative: bool
+  trump_sector_bonus: float(0,30)
+  trump_ai_checks_per_day: int(0,200)
   momentum_max_position_usd: float(0,)
   momentum_score: int(10,100)
   momentum_min_rvol: float(1,20)

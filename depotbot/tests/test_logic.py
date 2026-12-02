@@ -16,6 +16,7 @@ from app.textsignals import classify_headline, forum_rumor, sentiment  # noqa: E
 from app.tickers import TickerBook  # noqa: E402
 from app import trader as trader_mod  # noqa: E402
 from app import market as market_mod, perf as perf_mod  # noqa: E402
+from app.collectors import trump as trump_mod  # noqa: E402
 
 OK = 0
 
@@ -266,6 +267,38 @@ async def run():
     r0 = pf["rows"][0]
     check(r0["pct"] == 20.03 and not r0["open"] and abs(r0["vs_spy"] - 18.03) < 0.01, f"Auswertung aus Alpaca-Order {r0}")
     check(any(x["key"] == "bonus" for x in pf["groups"]), "Bonus-Gruppe")
+
+    # --- Trump-Meldungen
+    rss = """<?xml version="1.0"?><rss version="2.0" xmlns:truth="https://truthsocial.com/ns" xmlns:archive="https://trumpstruth.org/ns" xmlns:dc="http://purl.org/dc/elements/1.1/">
+<channel><title>Trump</title>
+<item><title>Mattel is moving production back to the USA. Great company!</title><link>https://trumpstruth.org/statuses/1</link>
+<description>&lt;p&gt;Mattel is moving production back to the USA. Great company!&lt;/p&gt;</description><pubDate>Tue, 01 Dec 2026 23:17:07 +0000</pubDate>
+<guid>https://trumpstruth.org/statuses/1</guid><truth:originalUrl>https://truthsocial.com/@realDonaldTrump/1</truth:originalUrl><truth:originalId>111</truth:originalId>
+<archive:postType>original</archive:postType><archive:removed>false</archive:removed></item>
+<item><title>deleted</title><link>x</link><description>x</description><pubDate>Tue, 01 Dec 2026 22:00:00 +0000</pubDate><guid>g2</guid><archive:removed>true</archive:removed></item>
+<item><title>Video post from 12/01/2026</title><link>y</link><description></description><pubDate>Tue, 01 Dec 2026 21:00:00 +0000</pubDate><guid>g3</guid></item>
+</channel></rss>"""
+    ps = trump_mod.parse_feed(rss)
+    check(len(ps) == 1 and ps[0]["id"] == "111" and "Mattel" in ps[0]["text"] and ps[0]["url"].startswith("https://truthsocial"), f"Trump-Feed {ps}")
+    c = mctx(watchlist="", sector_bonus=0)
+    post = dict(ps[0], ts=time.time())
+    v = {"relevant": True, "markt": "neutral", "aktien": [{"ticker": "MAT", "richtung": "positiv", "staerke": 2}, {"ticker": "ZZZZ", "richtung": "positiv"}],
+         "sektoren": [{"etf": "XLP", "richtung": "positiv", "staerke": 3}], "zusammenfassung": "Lob für Mattel"}
+    n, hit = trump_mod.apply_verdict(c.db, book, post, v)
+    check(n == 1 and hit == ["MAT ▲"], f"Trump-Ereignis {hit}")
+    sct = scoring.compute(c.db, now=time.time())
+    check(sct["MAT"]["parts"].get("politik") == 16, f"Politik-Punkte {sct['MAT']['parts']}")
+    eff, _ = trump_mod.sector_effect(c.db, "XLP")
+    check(2.9 < eff <= 3 and abs(c.market.info("MAT")["bonus"] - 10) < 0.2, f"Trump-Sektor-Bonus {c.market.info('MAT')}")
+    # deutlich negative Meldung nach dem Kauf -> Verkauf
+    c = mctx(); c.broker.pos = [{"symbol": "MAT", "qty": "10", "avg_entry_price": "15", "current_price": "14.5", "market_value": "145", "unrealized_plpc": "-0.03"}]
+    c.db.x("INSERT INTO positions_meta VALUES(?,?,?,?,?,?)", ("MAT", time.time() - 7200, 15, 15.2, 50, "Gerücht"))
+    trump_mod.apply_verdict(c.db, book, dict(post, id="222"), {"relevant": True, "aktien": [{"ticker": "MAT", "richtung": "negativ", "staerke": 3}],
+                                                                "markt": "negativ", "markt_staerke": 3, "zusammenfassung": "Zölle auf Spielzeug"})
+    scn = scoring.compute(c.db, now=time.time())
+    await trader_mod.Trader(c).tick(scn)
+    check(c.broker.closed == ["MAT"], "Verkauf bei negativer Trump-Meldung")
+    check(c.market.regime()["factor"] == 0.5 and "Trump" in c.market.regime()["text"], "Trump-Marktwarnung")
 
 asyncio.run(run())
 print(f"Alle {OK} Prüfungen bestanden.")

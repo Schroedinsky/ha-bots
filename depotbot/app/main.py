@@ -13,6 +13,7 @@ from .collectors.edgar import Edgar
 from .collectors.news import News
 from .collectors.reddit import Reddit
 from .collectors.volume import Volume
+from .collectors.trump import Trump
 from .db import DB
 from .market import Market
 from .ha import HomeAssistant
@@ -83,7 +84,7 @@ async def main():
                f"Alpaca {'bereit' if s.alpaca_ready else 'fehlt'} · Reddit {'API' if s.reddit_ready else 'über ApeWisdom'} · "
                f"Claude-Prüfung {'an' if s.ai_ready else 'aus'} · Marktfilter {'an' if s.raw.get('market_filter', True) else 'aus'} · "
                f"Momentum bis {float(s.raw.get('momentum_max_position_usd') or 0):.0f} $")
-    cols = [Edgar(ctx), ApeWisdom(ctx)]
+    cols = [Edgar(ctx), ApeWisdom(ctx), Trump(ctx)]
     if ctx.broker:  # Nachrichten und Kursdaten kommen über das Alpaca-Konto
         ctx.market = Market(ctx)
         cols += [News(ctx), Volume(ctx), ctx.market]

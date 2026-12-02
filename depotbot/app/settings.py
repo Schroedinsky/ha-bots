@@ -19,6 +19,8 @@ DEFAULTS = {
     "max_ai_checks_per_day": 15, "api_token": "",
     "market_filter": True, "market_selloff_pct": 2.0, "earnings_block_days": 2,
     "watchlist": "NVDA,IONQ,AMD,AVGO,TSM,MU,ARM,RGTI,QBTS,QUBT", "watchlist_bonus": 5.0, "sector_bonus": 5.0,
+    "trump_enabled": True, "trump_push": True, "trump_sell_on_negative": True, "trump_sector_bonus": 10.0,
+    "trump_ai_checks_per_day": 40,
     "momentum_max_position_usd": 600.0, "momentum_score": 65, "momentum_min_rvol": 2.0, "momentum_min_ai_confidence": 4,
 }
 

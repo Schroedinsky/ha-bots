@@ -6,6 +6,7 @@ Bausteine (Signaltypen):
   news     – Schlagzeilen mit Gerüchte-Formulierungen („reportedly“, „in talks“, „exploring sale“)
   volume   – Handelsvolumen deutlich über dem Schnitt
   claude   – übernommene Einschätzung aus dem täglichen Gerüchte-Radar
+  politik  – Trump-Beiträge auf Truth Social (positiv: Punkte, negativ: Abzug)
 Ein bestätigter Deal bzw. eine eingetretene gute Nachricht setzt den Zustand auf „confirmed“:
 dann wird nicht mehr gekauft, gehaltene Stücke werden verkauft („sell the news“).
 """
@@ -106,6 +107,16 @@ def compute(db, now: float | None = None, history_days: float = 0) -> dict[str, 
             elif v["rvol"] >= 2:
                 parts["volume"] = 8.0
 
+        # --- Politik (Trump)
+        tr = [e for e in evs if e["source"] == "trump" and e["ts"] >= now - 3 * D]
+        pos = sum(e["weight"] for e in tr if e["kind"] == "positive")
+        neg = sum(e["weight"] for e in tr if e["kind"] == "negative")
+        ment = [e for e in tr if e["kind"] == "mention"]
+        if pos or ment:
+            parts["politik"] = min(25.0, 8 * pos + 4 * len(ment))
+            evidence += [e for e in tr if e["kind"] != "negative"][:2]
+        trump_neg = neg
+
         # --- Claude (Gerüchte-Radar)
         cl = [e for e in evs if e["source"] == "claude" and e["ts"] >= now - 2 * D]
         if cl:
@@ -116,7 +127,7 @@ def compute(db, now: float | None = None, history_days: float = 0) -> dict[str, 
                 confirmed.append(c)
             evidence.append(c)
 
-        score = sum(parts.values())
+        score = sum(parts.values()) - 10 * trump_neg
         verdict = ai.get(t)
         if verdict and now - verdict.get("ts", 0) < D:
             if verdict.get("verdict") == "noise":
@@ -126,17 +137,18 @@ def compute(db, now: float | None = None, history_days: float = 0) -> dict[str, 
             elif verdict.get("verdict") == "rumor":
                 score += 5 * (int(verdict.get("confidence", 3)) - 3)
         score = max(0.0, min(100.0, score))
-        types = sum(1 for k in ("social", "filing", "news", "volume", "claude") if parts.get(k, 0) > 0)
+        types = sum(1 for k in ("social", "filing", "news", "volume", "claude", "politik") if parts.get(k, 0) > 0)
         last_rumor = max([e["ts"] for e in evs if e["kind"] in ("rumor", "rumor_post", "stake", "mention_spike")] or [0])
         conf_ts = max([e["ts"] for e in confirmed] or [0])
         state = "confirmed" if confirmed and conf_ts >= last_rumor - 6 * H else "rumor" if score >= 20 else "quiet"
-        if score < 5 and state != "confirmed":
+        if score < 5 and state != "confirmed" and not trump_neg:
             continue
         out[t] = {
             "ticker": t, "score": round(score, 1), "state": state, "types": types, "parts": parts,
             "confirmed": [{"title": e["title"], "url": e["url"], "ts": e["ts"], "source": e["source"]} for e in confirmed[:3]],
             "evidence": [{"title": e["title"], "url": e["url"], "ts": e["ts"], "source": e["source"]} for e in evidence[:8]],
             "mentions24": len(red24), "vol": v,
+            "trump_neg": [{"title": e["title"], "ts": e["ts"], "weight": e["weight"], "url": e["url"]} for e in tr if e["kind"] == "negative"][:3],
         }
     return out
 

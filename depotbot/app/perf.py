@@ -13,7 +13,7 @@ import json
 import time
 
 LABELS = {"social": "Reddit", "filing": "SEC-Meldung", "news": "News-Gerücht", "volume": "Volumen", "claude": "Gerüchte-Radar",
-          "momentum": "🚀 Momentum", "bonus": "mit Trend-Bonus", "alle": "Alle Käufe"}
+          "politik": "Trump", "momentum": "🚀 Momentum", "bonus": "mit Trend-Bonus", "alle": "Alle Käufe"}
 
 
 def _f(x):
@@ -69,7 +69,7 @@ def summarize(rows: list[dict]) -> list[dict]:
             "pl_usd": round(sum(r["pl"] for r in rs), 2),
             "avg_vs_spy": round(sum(vs) / len(vs), 2) if vs else None,
         })
-    order = ["alle", "momentum", "bonus", "social", "news", "filing", "volume", "claude"]
+    order = ["alle", "momentum", "bonus", "politik", "social", "news", "filing", "volume", "claude"]
     return sorted(out, key=lambda x: order.index(x["key"]) if x["key"] in order else 99)
 
 

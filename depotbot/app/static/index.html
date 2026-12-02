@@ -120,6 +120,11 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   </div>
 
   <section class="panel">
+    <div class="ph"><h2>Trump-Meldungen</h2><span class="muted">Truth Social · von Claude eingeordnet</span></div>
+    <div id="trump" style="padding:6px 16px 12px"><span class="muted">Noch keine neuen Beiträge seit dem Start.</span></div>
+  </section>
+
+  <section class="panel">
     <div class="ph"><h2>Gerüchte-Kandidaten</h2><span class="muted" id="sigSub"></span></div>
     <div class="tw"><table>
       <thead><tr><th>Aktie</th><th>Gerüchte-Wert</th><th>Zustand</th><th>Bausteine</th><th>Wichtigster Hinweis</th></tr></thead>
@@ -182,8 +187,8 @@ const cl = v => v > 0 ? "up" : v < 0 ? "down" : "";
 const ago = ts => { const m = Math.round((Date.now() / 1000 - ts) / 60); return m < 1 ? "gerade" : m < 60 ? `vor ${m} Min.` : m < 1440 ? `vor ${Math.round(m / 60)} Std.` : `vor ${Math.round(m / 1440)} T.`; };
 const api = async (p, opt) => { const r = await fetch("api/" + p, opt); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status); return r.json(); };
 const post = (p, b) => api(p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
-const LBL = { social: "Reddit", filing: "SEC", news: "News-Gerücht", volume: "Volumen", claude: "Radar" };
-const SRC = { markt: "Marktlage &amp; Trends", edgar: "SEC EDGAR", apewisdom: "ApeWisdom", news: "Nachrichten", volume: "Volumen", reddit: "Reddit-API" };
+const LBL = { politik: "Trump", social: "Reddit", filing: "SEC", news: "News-Gerücht", volume: "Volumen", claude: "Radar" };
+const SRC = { trump: "Trump (Truth Social)", markt: "Marktlage &amp; Trends", edgar: "SEC EDGAR", apewisdom: "ApeWisdom", news: "Nachrichten", volume: "Volumen", reddit: "Reddit-API" };
 let status = null, armed = false, period = "1M";
 const PN = { "1W": "in der letzten Woche", "1M": "im letzten Monat", "3M": "in den letzten 3 Monaten", "1A": "im letzten Jahr" };
 
@@ -311,6 +316,18 @@ function draw(cv, series) {
   c.setLineDash([]);
 }
 
+async function loadTrump() {
+  try {
+    const d = await api("trump");
+    const w = d.warning && (Date.now() / 1000 - d.warning.ts < 86400) ? `<div class="banner red">Marktwarnung: ${esc(d.warning.text)}</div>` : "";
+    const rows = d.posts.slice(0, 12).map(p => `<div class="evrow" style="${p.relevant ? "" : "opacity:.55"}"><small>${new Date(p.ts * 1000).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
+      · ${p.relevant ? `<b>${p.markt === "negativ" ? "▼ börsenrelevant" : p.markt === "positiv" ? "▲ börsenrelevant" : "börsenrelevant"}</b>` : "nicht relevant"}
+      ${[...p.aktien, ...p.sektoren].map(x => `<span class="pill">${esc(x)}</span>`).join("")}</small><br>
+      ${p.relevant ? `<b>${esc(p.summary)}</b><br>` : ""}<a href="${esc(p.url)}" target="_blank" rel="noopener" class="muted">${esc(p.text.slice(0, 200))}</a></div>`).join("");
+    if (w || rows) $("#trump").innerHTML = w + rows;
+  } catch (e) { }
+}
+
 async function loadSources() {
   try {
     const d = await api("sources");
@@ -351,7 +368,7 @@ $("#bImp").onclick = async () => {
 };
 async function refresh() {
   try { await loadStatus(); } catch (e) { $("#banners").innerHTML = `<div class="banner red">Bot nicht erreichbar: ${esc(e.message)}</div>`; return; }
-  await Promise.allSettled([loadSignals(), loadPositions(), loadApprovals(), loadTrades(), loadLog()]);
+  await Promise.allSettled([loadTrump(), loadSignals(), loadPositions(), loadApprovals(), loadTrades(), loadLog()]);
 }
 refresh().then(() => { loadPerf(); loadSources(); });
 setInterval(refresh, 20000); setInterval(() => { loadPerf(); loadSources(); }, 600000);

@@ -180,6 +180,13 @@ class Market:
                 bonus += sb; why.append(f"starker Sektor {ETF_NAME[etf]} +{sb:g}")
             elif etf in order[-3:]:
                 bonus -= sb; why.append(f"schwacher Sektor {ETF_NAME[etf]} −{sb:g}")
+        tb = float(raw.get("trump_sector_bonus", 10) or 0)
+        if etf and tb:
+            from .collectors.trump import sector_effect
+            eff, txt = sector_effect(c.db, etf)
+            if abs(eff) >= 0.3:
+                pts = round(eff / 3 * tb, 1)
+                bonus += pts; why.append(f"Trump {ETF_NAME[etf]} {pts:+g}")
         er = ((c.db.get("earnings") or {}).get("dates") or {}).get(t)
         return {"sector": sector, "industry": industry, "etf": etf, "bonus": bonus, "bonus_why": ", ".join(why), "earnings": er}
 
@@ -189,5 +196,8 @@ class Market:
         m = self.ctx.db.get("market") or {}
         reg = m.get("regime")
         if not reg or time.time() - m.get("ts", 0) > 3 * 3600:
-            return {"state": "unbekannt", "factor": 1.0, "text": "Marktlage noch nicht geladen"}
+            reg = {"state": "unbekannt", "factor": 1.0, "text": "Marktlage noch nicht geladen"}
+        w = self.ctx.db.get("trump_market_warning")
+        if w and reg["factor"] >= 1 and datetime.fromtimestamp(w["ts"], NY).date() == datetime.now(NY).date():
+            reg = dict(reg, state="schwach", factor=0.5, text=f"Trump-Warnung heute: {w['text'][:120]} – halbe Positionen, kein Momentum")
         return reg

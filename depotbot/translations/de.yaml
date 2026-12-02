@@ -93,3 +93,17 @@ network:
   sector_bonus:
     name: Sektor-Trend (Punkte)
     description: Bonus für die 3 stärksten Sektoren der letzten 20 Handelstage, Abzug für die 3 schwächsten. 0 schaltet ihn aus.
+  trump_enabled:
+    name: Trump-Meldungen auswerten
+    description: Liest Trumps Truth-Social-Beiträge (Archiv trumpstruth.org) und lässt sie von Claude einordnen.
+  trump_push:
+    name: Push bei relevanten Trump-Meldungen
+    description: Aus = Push nur, wenn eine Aktie in deinem Depot betroffen ist.
+  trump_sell_on_negative:
+    name: Verkaufen bei deutlich negativer Trump-Meldung
+    description: Verkauft eine gehaltene Aktie, wenn Trump sich nach dem Kauf deutlich negativ über sie äußert (Stärke ab 2 von 3).
+  trump_sector_bonus:
+    name: Trump-Sektor-Effekt (Punkte bei Stärke 3)
+    description: Bonus bzw. Abzug für Aktien aus Sektoren, über die sich Trump positiv oder negativ äußert, klingt über 3 Tage ab.
+  trump_ai_checks_per_day:
+    name: Trump-Einordnungen durch Claude pro Tag (max.)
