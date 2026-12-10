@@ -1,0 +1,52 @@
+configuration:
+  alpaca_key_id:
+    name: Alpaca Key-ID
+    description: Aus dem Alpaca-Dashboard unter „API Keys“. Beim Testkonto beginnt sie mit PK. Das Konto muss für Krypto freigeschaltet sein.
+  alpaca_secret:
+    name: Alpaca Secret
+  alpaca_mode:
+    name: Konto
+    description: paper = Testkonto mit Spielgeld, live = echtes Geld. Erst nach mehreren Wochen Test und einem überzeugenden Backtest umstellen.
+  trading_mode:
+    name: Handelsmodus
+    description: auto = der Bot kauft und verkauft selbst. signal = nur Push-Nachrichten, Käufe werden im Bot simuliert.
+  notify_service:
+    name: Push-Dienst
+    description: Home-Assistant-Dienst für dein iPhone, z. B. notify.mobile_app_iphone_von_kim
+  push_trades:
+    name: Push bei jedem Kauf und Verkauf
+  push_phase_change:
+    name: Push bei neuer Zyklusphase
+  budget_usd:
+    name: Gesamtbudget (USD)
+    description: Mehr als diesen Betrag setzt der Bot nie ein, auch wenn das Konto mehr Geld hat.
+  long_share_pct:
+    name: Anteil Zyklus-Topf (%)
+    description: Rest geht in den Swing-Topf. 30 = 30 % lang, 70 % Swing.
+  rebalance_band_pct:
+    name: Zyklus – umschichten ab Abweichung (%-Punkte)
+    description: Erst wenn der BTC-Anteil so weit vom Ziel der Phase abweicht, kauft oder verkauft der Zyklus-Topf. Weniger Trades, weniger Gebühren.
+  swing_risk_pct:
+    name: Swing – Risiko je Trade (% des Topfs)
+    description: So viel darf ein Trade bis zum Stop höchstens kosten. Daraus ergibt sich die Positionsgröße.
+  swing_max_alloc_pct:
+    name: Swing – höchstens investiert (% des Topfs)
+  daily_loss_limit_usd:
+    name: Swing – Tagesverlust-Limit (USD)
+    description: Wird es erreicht, kauft der Swing-Topf bis Mitternacht (UTC) nichts mehr. 0 schaltet es aus.
+  init_stop_atr:
+    name: Swing – erster Stop (× ATR)
+  trail_atr:
+    name: Swing – Trailing-Stop (× ATR vom Hoch)
+  overheat_mayer:
+    name: Zyklus – überhitzt ab Mayer Multiple
+    description: Kurs geteilt durch 200-Tage-Schnitt. Ab diesem Wert wird schrittweise verkauft (bis 0,5 darüber auf 30 %).
+  accum_drawdown_pct:
+    name: Zyklus – Akkumulation ab Abstand zum Allzeithoch (%)
+  fee_pct:
+    name: Gebühr je Order für den Backtest (%)
+    description: Alpaca berechnet für Krypto je nach Volumen 0,15–0,25 %.
+  api_token:
+    name: Zugangsschlüssel für Port 8098 (optional)
+network:
+  8098/tcp: Bot-Daten im Heimnetz

@@ -1,0 +1,61 @@
+name: BTC-Bot
+version: "1.0.0"
+slug: btcbot
+description: Bitcoin-Bot mit Zyklus-Modell (lang) und Swing-Modell (4h-Kerzen) über Alpaca, inklusive Backtest
+url: https://github.com/Schroedinsky/ha-bots
+arch:
+  - aarch64
+  - amd64
+  - armv7
+init: false
+startup: application
+boot: auto
+homeassistant_api: true
+ingress: true
+ingress_port: 8098
+panel_icon: mdi:bitcoin
+panel_title: BTC-Bot
+ports:
+  8098/tcp: null
+ports_description:
+  8098/tcp: Bot-Daten im Heimnetz (mit Zugangsschlüssel), standardmäßig aus
+options:
+  alpaca_key_id: ""
+  alpaca_secret: ""
+  alpaca_mode: paper
+  trading_mode: auto
+  notify_service: notify.mobile_app_iphone_von_kim
+  push_trades: true
+  push_phase_change: true
+  budget_usd: 2000
+  long_share_pct: 30
+  rebalance_band_pct: 10
+  swing_risk_pct: 2
+  swing_max_alloc_pct: 100
+  daily_loss_limit_usd: 75
+  init_stop_atr: 2.5
+  trail_atr: 3
+  overheat_mayer: 2
+  accum_drawdown_pct: 50
+  fee_pct: 0.25
+  api_token: ""
+schema:
+  alpaca_key_id: str
+  alpaca_secret: password
+  alpaca_mode: list(paper|live)
+  trading_mode: list(signal|auto)
+  notify_service: str
+  push_trades: bool
+  push_phase_change: bool
+  budget_usd: float(0,)
+  long_share_pct: float(0,100)
+  rebalance_band_pct: float(2,50)
+  swing_risk_pct: float(0.5,10)
+  swing_max_alloc_pct: float(10,100)
+  daily_loss_limit_usd: float(0,)
+  init_stop_atr: float(1,6)
+  trail_atr: float(1,8)
+  overheat_mayer: float(1.5,4)
+  accum_drawdown_pct: float(20,85)
+  fee_pct: float(0,2)
+  api_token: password?

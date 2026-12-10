@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BTC-Bot</title>
+<style>
+/* Layout: Statusleiste, Kennzahlen, offene Freigaben, Gerüchte-Kandidaten, Positionen + Entwicklung, Quellen + Protokoll */
+:root{
+  --bg:#f2f4f7; --surface:#fff; --surface-2:#eaeef4; --line:#d9dfe8; --fg:#131b26; --muted:#5b6677;
+  --accent:#2a53c4; --accent-ink:#fff; --gain:#0d7a53; --loss:#c03a2f; --gain-bg:#0d7a531f; --loss-bg:#c03a2f1f;
+  --warn:#9a6200; --warn-bg:#f5e6c7; --hot:#c77a12;
+  --f-body:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; --f-num:ui-monospace,"SF Mono",Consolas,monospace;
+  --r:10px; color-scheme:light;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#0d121a; --surface:#141b26; --surface-2:#1a2330; --line:#253041; --fg:#e5eaf1; --muted:#8e9aac;
+  --accent:#86a3ff; --accent-ink:#0d121a; --gain:#3fcf92; --loss:#ff7b6c; --gain-bg:#3fcf9224; --loss-bg:#ff7b6c24;
+  --warn:#f0b54a; --warn-bg:#3a2d12; --hot:#f0a540; color-scheme:dark}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 var(--f-body);padding:16px clamp(12px,3vw,28px) 40px}
+.wrap{max-width:1280px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+h1,h2{margin:0}
+.num{font-family:var(--f-num);font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)} .up{color:var(--gain)} .down{color:var(--loss)}
+.top{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+.top h1{font-size:1.35rem;letter-spacing:-.01em;margin-right:auto;display:flex;align-items:center;gap:10px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:.78rem;font-weight:600;background:var(--surface-2);white-space:nowrap}
+.chip.paper{background:var(--warn-bg);color:var(--warn)} .chip.live{background:var(--loss);color:#fff}
+.chip.ok{background:var(--gain-bg);color:var(--gain)} .chip.bad{background:var(--loss-bg);color:var(--loss)}
+.btn{border:1px solid var(--line);background:var(--surface);color:var(--fg);padding:6px 12px;border-radius:8px;font:inherit;font-weight:500;cursor:pointer}
+.btn:hover{border-color:var(--muted)} .btn.pri{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.red{background:var(--loss);border-color:var(--loss);color:#fff} .btn.sm{padding:3px 9px;font-size:.82rem}
+.btn:disabled{opacity:.5;cursor:default}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.kpi{background:var(--surface);padding:12px 16px;min-width:0}
+.kpi b{display:block;font-family:var(--f-num);font-size:1.3rem;font-weight:500}
+.lbl{font-size:.72rem;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:600}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);min-width:0}
+.ph{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--line)}
+.ph h2{font-size:1rem}
+.grid2{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px;align-items:start}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th,td{padding:8px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600;white-space:nowrap}
+tbody tr:last-child td{border-bottom:0}
+td.r,th.r{text-align:right}
+.tk{font-family:var(--f-num);font-size:.75rem;padding:2px 6px;border-radius:5px;background:var(--surface-2);border:1px solid var(--line)}
+.bar{position:relative;width:110px;height:8px;border-radius:4px;background:var(--surface-2);display:inline-block;vertical-align:middle;margin-left:8px}
+.bar i{position:absolute;inset:0 auto 0 0;border-radius:4px;background:var(--hot)}
+.bar s{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--fg);opacity:.6}
+.pill{display:inline-block;font-size:.72rem;padding:1px 7px;border-radius:999px;background:var(--surface-2);margin:1px 3px 1px 0;white-space:nowrap}
+.st-rumor{color:var(--hot);font-weight:600} .st-confirmed{color:var(--loss);font-weight:600} .st-quiet{color:var(--muted)}
+.ev{font-size:.82rem;color:var(--muted);max-width:420px}
+.ev a{color:var(--accent)}
+tr.click{cursor:pointer} tr.click:hover{background:var(--surface-2)}
+.appr{display:flex;flex-direction:column}
+.appr .it{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line)}
+.appr .it:last-child{border-bottom:0}
+.empty{padding:20px 16px;color:var(--muted)}
+.src{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;padding:12px 16px}
+.src div{border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:.84rem}
+.log{max-height:320px;overflow:auto;font-family:var(--f-num);font-size:.78rem;padding:8px 16px}
+.log div{padding:2px 0;border-bottom:1px dashed var(--line)}
+.log .warn{color:var(--warn)} .log .error{color:var(--loss)}
+canvas{width:100%;height:200px;display:block}
+textarea{width:100%;min-height:80px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font-family:var(--f-num);font-size:.8rem;padding:8px}
+.box{padding:12px 16px;display:flex;flex-direction:column;gap:8px}
+.lim{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:4px 16px;padding:12px 16px;font-size:.85rem}
+.banner{padding:12px 16px;border-radius:var(--r);background:var(--warn-bg)}
+.banner.red{background:var(--loss-bg)}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--fg);width:min(760px,calc(100vw - 24px));max-height:85vh;padding:0}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+.dlg-h{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line)}
+.dlg-b{padding:8px 16px 16px;overflow:auto;max-height:70vh}
+.evrow{padding:8px 0;border-bottom:1px solid var(--line);font-size:.86rem}
+.evrow small{color:var(--muted)}
+@media (max-width:900px){.grid2{grid-template-columns:1fr}.kpis{grid-template-columns:1fr 1fr}}
+.phase{display:flex;flex-direction:column;gap:8px;padding:14px 16px}
+.phase .big{display:flex;align-items:center;gap:12px;font-size:1.35rem;font-weight:600}
+.dot{width:16px;height:16px;border-radius:50%;flex:none}
+.dot.grün{background:var(--gain)} .dot.gelb{background:var(--hot)} .dot.rot{background:var(--loss)}
+.kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:4px 16px;font-size:.86rem}
+.kv span{color:var(--muted)}
+.why{margin:0;padding-left:18px;font-size:.88rem}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.78rem;color:var(--muted);padding:0 16px 10px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+canvas.tall{height:260px}
+td.best{font-weight:700}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>₿ BTC-Bot</h1>
+    <span class="chip" id="cMode">–</span>
+    <span class="chip" id="cAuto">–</span>
+    <span class="chip" id="cPhase" hidden>–</span>
+    <span class="chip" id="cReg" hidden>–</span>
+    <button class="btn" id="bSell" title="Not-Aus und alle BTC beider Töpfe verkaufen">Alles verkaufen</button>
+    <button class="btn red" id="bHalt">Not-Aus</button>
+  </header>
+  <div id="banners"></div>
+
+  <section class="kpis">
+    <div class="kpi"><span class="lbl">Bitcoin</span><b id="kPx">–</b><span class="muted" id="kPxSub"></span></div>
+    <div class="kpi"><span class="lbl">Bot-Depot</span><b id="kEq">–</b><span id="kEqSub"></span></div>
+    <div class="kpi"><span class="lbl">Zyklus-Topf</span><b id="kCy">–</b><span class="muted" id="kCySub"></span></div>
+    <div class="kpi"><span class="lbl">Swing-Topf</span><b id="kSw">–</b><span class="muted" id="kSwSub"></span></div>
+  </section>
+
+  <div class="grid2">
+    <section class="panel">
+      <div class="ph"><h2>Zyklusphase (lang)</h2><span class="muted" id="phStand"></span></div>
+      <div class="phase" id="phase"><span class="muted">Wird nach dem ersten Tagesabschluss berechnet …</span></div>
+    </section>
+    <section class="panel">
+      <div class="ph"><h2>Swing (4h-Kerzen)</h2><span class="muted" id="swStand"></span></div>
+      <div class="phase" id="swing"><span class="muted">Wartet auf die nächste abgeschlossene 4h-Kerze …</span></div>
+    </section>
+  </div>
+
+  <section class="panel">
+    <div class="ph"><h2>Kurs &amp; Phasen</h2><span class="muted">2 Jahre · Tageskerzen · Linie: 200-Tage-Schnitt</span></div>
+    <div style="padding:10px 12px"><canvas class="tall" id="cPrice"></canvas></div>
+    <div class="legend"><span><i style="background:#3fcf9255"></i>Akkumulation / Aufwärtstrend</span><span><i style="background:#f0a54055"></i>Übergang</span><span><i style="background:#ff7b6c55"></i>Überhitzung / Abwärtstrend</span></div>
+  </section>
+
+  <section class="panel">
+    <div class="ph"><h2>Backtest</h2><span class="muted" id="btSub"></span><button class="btn sm" id="bBt">Neu rechnen</button></div>
+    <div class="tw"><table>
+      <thead><tr><th>Modell</th><th class="r">Rendite</th><th class="r">pro Jahr</th><th class="r">Max. Verlust</th><th class="r">Sharpe</th><th class="r">Trades</th><th class="r">Treffer</th><th class="r">Im Markt</th></tr></thead>
+      <tbody id="bt"></tbody></table></div>
+    <div style="padding:10px 12px"><canvas class="tall" id="cBt"></canvas></div>
+    <div class="legend" id="btLegend"></div>
+    <div class="tw"><table><thead id="btYh"></thead><tbody id="btY"></tbody></table></div>
+    <div class="muted" style="padding:10px 16px 14px;font-size:.82rem" id="btNote"></div>
+  </section>
+
+  <section class="panel">
+    <div class="ph"><h2>Letzte Trades</h2></div>
+    <div class="tw"><table><thead><tr><th>Zeit</th><th>Topf</th><th>Art</th><th class="r">Betrag</th><th class="r">Kurs</th><th class="r">Ergebnis</th><th>Grund</th></tr></thead><tbody id="trades"></tbody></table></div>
+    <div class="empty" id="tradesEmpty" hidden>Noch keine Trades.</div>
+  </section>
+
+  <div class="grid2">
+    <section class="panel">
+      <div class="ph"><h2>Protokoll</h2></div>
+      <div class="log" id="log"></div>
+    </section>
+    <section class="panel">
+      <div class="ph"><h2>Regeln &amp; Grenzen</h2><span class="muted">änderbar in der App-Konfiguration</span></div>
+      <div class="lim" id="lim"></div>
+      <div class="box" id="tokBox" hidden><span class="lbl">Zugangsschlüssel (Port 8098)</span><code class="num" id="tok"></code></div>
+    </section>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const usd = (v, d = 2) => v == null || isNaN(v) ? "–" : new Intl.NumberFormat("de-DE", { style: "currency", currency: "USD", maximumFractionDigits: d, minimumFractionDigits: d }).format(v);
+const num = (v, d = 1) => v == null || isNaN(v) ? "–" : (+v).toLocaleString("de-DE", { maximumFractionDigits: d, minimumFractionDigits: d });
+const pct = v => v == null || isNaN(v) ? "–" : (v > 0 ? "+" : "") + num(v) + " %";
+const cl = v => v > 0 ? "up" : v < 0 ? "down" : "";
+const api = async (p, opt) => { const r = await fetch("api/" + p, opt); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status); return r.json(); };
+const post = (p, b) => api(p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b || {}) });
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const PHC = { akkumulation: "#3fcf92", aufwaertstrend: "#3fcf92", neutral: "#f0a540", ueberhitzung: "#ff7b6c", abwaertstrend: "#ff7b6c" };
+const REG = { trend_up: ["Aufwärtstrend", "ok"], trend_down: ["Abwärtstrend", "bad"], range: ["Seitwärts", "paper"], crash: ["Crash/Panik", "bad"] };
+let status = null, armed = false;
+
+function line(cv, series, opt = {}) {
+  const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+  const all = series.flatMap(s => s.pts.map(p => p[1])).filter(v => v != null && v > 0);
+  if (!all.length) return;
+  const n = Math.max(...series.map(s => s.pts.length));
+  const L = 64, R = 8, T = 8, B = 22, log = opt.log;
+  let lo = Math.min(...all), hi = Math.max(...all);
+  const f = v => log ? Math.log(v) : v;
+  const y = v => T + (H - T - B) * (1 - (f(v) - f(lo)) / ((f(hi) - f(lo)) || 1));
+  const x = i => L + (W - L - R) * i / Math.max(1, n - 1);
+  if (opt.bands) opt.bands.forEach((c, i) => { if (c) { g.fillStyle = c + "33"; g.fillRect(x(i), T, (W - L - R) / n + 1, H - T - B); } });
+  g.strokeStyle = css("--line"); g.fillStyle = css("--muted"); g.font = "11px system-ui"; g.lineWidth = 1;
+  for (let k = 0; k <= 4; k++) {
+    const v = log ? Math.exp(f(lo) + (f(hi) - f(lo)) * k / 4) : lo + (hi - lo) * k / 4, yy = y(v);
+    g.beginPath(); g.moveTo(L, yy); g.lineTo(W - R, yy); g.stroke();
+    g.fillText(opt.fmt ? opt.fmt(v) : Math.round(v).toLocaleString("de-DE"), 4, yy + 4);
+  }
+  const lab = series[0].pts;
+  [0, Math.floor(lab.length / 2), lab.length - 1].forEach(i => { if (lab[i]) g.fillText(String(lab[i][0]).slice(0, 7), Math.min(x(i), W - 50), H - 6); });
+  series.forEach(s => {
+    g.strokeStyle = s.color; g.lineWidth = s.w || 1.6; g.setLineDash(s.dash || []); g.beginPath();
+    let started = false;
+    s.pts.forEach((p, i) => { if (p[1] == null) return; const X = x(i), Y = y(p[1]); started ? g.lineTo(X, Y) : g.moveTo(X, Y); started = true; });
+    g.stroke(); g.setLineDash([]);
+  });
+}
+
+async function loadStatus() {
+  status = await api("status");
+  const s = status;
+  $("#cMode").textContent = s.mode === "live" ? "ECHTGELD" : "Testkonto"; $("#cMode").className = "chip " + (s.mode === "live" ? "live" : "paper");
+  $("#cAuto").textContent = s.auto ? "Handelt selbst" : "Nur Signale (simuliert)";
+  $("#bHalt").textContent = s.halted ? "Weiterhandeln" : "Not-Aus"; $("#bHalt").className = "btn " + (s.halted ? "pri" : "red");
+  const b = [];
+  if (!s.alpaca) b.push(`<div class="banner">Alpaca ist noch nicht eingerichtet. Trag Key-ID und Secret in der App-Konfiguration ein.</div>`);
+  if (s.halted) b.push(`<div class="banner red"><b>Not-Aus aktiv</b> seit ${new Date(s.halted.ts * 1000).toLocaleString("de-DE")} (${esc(s.halted.reason)}). Keine neuen Käufe; Stops und Verkäufe laufen weiter.</div>`);
+  if (s.loss_halt) b.push(`<div class="banner red">Tagesverlust-Limit im Swing-Topf erreicht: bis Mitternacht (UTC) keine neuen Swing-Käufe.</div>`);
+  if (s.error) b.push(`<div class="banner red">Letzter Fehler: ${esc(s.error)}</div>`);
+  $("#banners").innerHTML = b.join("");
+  $("#kPx").textContent = usd(s.price, 0);
+  $("#kPxSub").textContent = s.phase ? `200-Tage-Schnitt ${usd(s.phase.sma200, 0)}` : "";
+  if (s.sleeves) {
+    const c = s.sleeves.cycle, w = s.sleeves.swing, tot = c.equity + w.equity, al = c.alloc + w.alloc;
+    $("#kEq").textContent = usd(tot); $("#kEqSub").innerHTML = `<span class="${cl(tot - al)}">${usd(tot - al)} · ${pct((tot / al - 1) * 100)}</span>`;
+    $("#kCy").textContent = usd(c.equity); $("#kCySub").textContent = `${Math.round(c.btc_value / c.equity * 100 || 0)} % in BTC · Start ${usd(c.alloc, 0)}`;
+    $("#kSw").textContent = usd(w.equity); $("#kSwSub").textContent = (s.swing.pos ? "im Trade" : "kein Trade") + ` · Start ${usd(w.alloc, 0)}`;
+  }
+  const p = s.phase;
+  if (p) {
+    $("#cPhase").hidden = false; $("#cPhase").textContent = p.name; $("#cPhase").className = "chip " + ({ grün: "ok", gelb: "paper", rot: "bad" }[p.farbe]);
+    $("#phStand").textContent = "Stand " + p.t.slice(0, 10);
+    $("#phase").innerHTML = `<div class="big"><span class="dot ${p.farbe}"></span>${esc(p.name)} <span class="muted" style="font-size:.9rem;font-weight:500">Ziel ${Math.round(p.target * 100)} % BTC</span></div>
+      <div>${esc(p.empfehlung)}</div>
+      <ul class="why">${p.why.map(w => `<li>${esc(w)}</li>`).join("")}</ul>
+      <div class="kv"><div><span>Mayer Multiple</span> ${num(p.mayer, 2)}</div><div><span>Abstand Allzeithoch</span> ${pct(p.drawdown)}</div>
+      <div><span>200-Tage-Schnitt</span> ${usd(p.sma200, 0)} (${pct(p.slope200)} / 20 T.)</div><div><span>200-Wochen-Schnitt</span> ${p.sma200w ? usd(p.sma200w, 0) : "noch zu wenig Daten"}</div>
+      <div><span>Allzeithoch</span> ${usd(p.ath, 0)}</div><div><span>Halving</span> vor ${p.halving.days_since} Tagen${p.halving.days_until_next ? `, nächstes in ca. ${p.halving.days_until_next} T.` : ""}</div></div>
+      <div class="muted" style="font-size:.82rem">${esc(p.halving.text)}</div>`;
+  }
+  const w = s.swing;
+  if (w && w.regime) {
+    const R = REG[w.regime] || ["–", ""];
+    $("#cReg").hidden = false; $("#cReg").textContent = "Swing: " + R[0]; $("#cReg").className = "chip " + R[1];
+    const i = w.ind || {};
+    $("#swStand").textContent = i.t ? "Kerze " + new Date(i.t).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }) : "";
+    const tactic = { trend_up: "Kauft Ausbrüche über das 20-Kerzen-Hoch, sichert mit Trailing-Stop.", range: "Kauft Rücksetzer unter das untere Bollinger-Band (RSI < 35), Ziel Bandmitte.", trend_down: "Kauft nicht (keine Leerverkäufe bei Krypto).", crash: "Kauft nicht, schließt offene Trades." }[w.regime];
+    const pos = w.pos ? `<div class="kv"><div><span>Art</span> ${w.mode === "trend" ? "Trend" : "Seitwärts"}</div><div><span>Einstieg</span> ${usd(w.entry, 0)}</div>
+        <div><span>Stop</span> ${usd(w.stop, 0)}</div>${w.target ? `<div><span>Ziel</span> ${usd(w.target, 0)}</div>` : ""}<div><span>Kerzen im Trade</span> ${w.bars}</div>
+        <div><span>Aktuell</span> <b class="${cl(s.price - w.entry)}">${pct((s.price / w.entry - 1) * 100)}</b></div></div>` : `<div class="muted">Kein offener Trade.</div>`;
+    $("#swing").innerHTML = `<div class="big"><span class="dot ${R[1] === "ok" ? "grün" : R[1] === "paper" ? "gelb" : "rot"}"></span>${R[0]}</div><div>${tactic}</div>${pos}
+      <div class="kv"><div><span>ADX</span> ${num(i.adx, 0)}</div><div><span>RSI</span> ${num(i.rsi, 0)}</div><div><span>EMA 50 / 200</span> ${usd(i.ema50, 0)} / ${usd(i.ema200, 0)}</div>
+      <div><span>20-Kerzen-Hoch</span> ${usd(i.don_prev, 0)}</div><div><span>Bollinger unten</span> ${usd(i.bb_low, 0)}</div><div><span>ATR</span> ${usd(i.atr, 0)}</div></div>`;
+  }
+  const L = s.limits;
+  $("#lim").innerHTML = [["Budget", `${usd(L.budget_usd, 0)} (${L.long_share_pct} % Zyklus / ${100 - L.long_share_pct} % Swing)`], ["Zyklus umschichten ab", `${L.rebalance_band_pct} %-Punkte Abweichung`],
+    ["Überhitzt ab", `Mayer Multiple ${L.overheat_mayer}`], ["Akkumulation ab", `−${L.accum_drawdown_pct} % vom Hoch`], ["Swing-Risiko je Trade", `${L.swing_risk_pct} % des Topfs`],
+    ["Swing-Einsatz max.", `${L.swing_max_alloc_pct} % des Topfs`], ["Erster Stop", `${L.init_stop_atr} × ATR`], ["Trailing-Stop", `${L.trail_atr} × ATR vom Hoch`],
+    ["Tagesverlust-Limit Swing", usd(L.daily_loss_limit_usd, 0)], ["Gebühr im Backtest", `${L.fee_pct} % je Order`]]
+    .map(([k, v]) => `<div><span class="muted">${k}:</span> ${v}</div>`).join("");
+  if (s.api_token) { $("#tokBox").hidden = false; $("#tok").textContent = s.api_token; }
+}
+
+async function loadChart() {
+  const d = await api("chart");
+  if (!d.cycle.length) return;
+  line($("#cPrice"), [{ pts: d.cycle.map(r => [r[0], r[1]]), color: css("--fg"), w: 1.4 }, { pts: d.cycle.map(r => [r[0], r[2]]), color: css("--accent"), w: 1.6, dash: [5, 4] }],
+    { log: true, bands: d.cycle.map(r => PHC[r[3]]) });
+}
+
+async function loadBacktest() {
+  const d = await api("backtest");
+  if (!d.start) { $("#btSub").textContent = d.error || "läuft nach dem Start einmal durch …"; return; }
+  $("#btSub").textContent = `${d.start} bis ${d.end} · Gebühr ${num(d.fee_pct, 2)} % + Schlupf ${num(d.slip_pct, 2)} % je Order`;
+  const share = Math.round(d.long_share * 100);
+  const rows = [["Zyklus (lang)", d.cycle.metrics, "#2a9d8f"], ["Swing (4h)", d.swing.metrics, "#e76f51"], [`Gesamt ${share}/${100 - share}`, d.combined?.metrics, "#6c5ce7"], ["Nur halten", d.buy_hold?.metrics, "#8e9aac"]];
+  const best = Math.max(...rows.map(r => r[1]?.total_pct ?? -1e9));
+  $("#bt").innerHTML = rows.map(([n, m, c]) => m ? `<tr><td><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${c};margin-right:6px"></i>${n}</td>
+    <td class="r num ${cl(m.total_pct)} ${m.total_pct === best ? "best" : ""}">${pct(m.total_pct)}</td><td class="r num ${cl(m.cagr_pct)}">${pct(m.cagr_pct)}</td>
+    <td class="r num down">${pct(m.max_dd_pct)}</td><td class="r num">${num(m.sharpe, 2)}</td><td class="r num">${m.trades ?? "–"}</td>
+    <td class="r num">${m.win_rate != null ? m.win_rate + " %" : "–"}</td><td class="r num">${m.exposure_pct != null ? m.exposure_pct + " %" : "–"}</td></tr>` : "").join("");
+  const S = d.series, keys = [["cycle", "#2a9d8f", "Zyklus"], ["swing", "#e76f51", "Swing"], ["combined", "#6c5ce7", "Gesamt"], ["buy_hold", "#8e9aac", "Halten"]].filter(k => S[k[0]]);
+  line($("#cBt"), keys.map(([k, c]) => ({ pts: S[k], color: c, w: k === "combined" ? 2.4 : 1.5 })), { log: true, fmt: v => usd(v, 0) });
+  $("#btLegend").innerHTML = keys.map(([, c, n]) => `<span><i style="background:${c}"></i>${n}</span>`).join("") + `<span>je 1.000 $ Start, logarithmisch</span>`;
+  const yrs = [...new Set(rows.flatMap(r => Object.keys(r[1]?.per_year || {})))].sort();
+  $("#btYh").innerHTML = `<tr><th>Jahr</th>${rows.map(r => `<th class="r">${r[0]}</th>`).join("")}</tr>`;
+  $("#btY").innerHTML = yrs.map(y => `<tr><td>${y}</td>${rows.map(r => { const v = r[1]?.per_year?.[y]; return `<td class="r num ${cl(v)}">${pct(v)}</td>`; }).join("")}</tr>`).join("");
+  const nf = d.swing.metrics_no_fees, sf = d.swing.metrics_full;
+  $("#btNote").innerHTML = `Swing ohne Gebühren wäre ${pct(nf?.total_pct)} gewesen (mit Gebühren ${pct(sf?.total_pct)}), Unterschied = Kosten für ${sf?.trades ?? "–"} Trades.
+    Zyklus-Modell ab ${esc(d.cycle.full_start)} (vorher 200 Tage Vorlauf): ${pct(d.cycle.metrics_full?.total_pct)}.
+    Phasentage: ${Object.entries(d.cycle.phase_days || {}).map(([k, v]) => `${esc(k)} ${v}`).join(", ")}.
+    Ein Backtest zeigt, wie die Regeln in der Vergangenheit abgeschnitten hätten – keine Garantie für die Zukunft. Datenbasis: Alpaca BTC/USD ab 2021.`;
+}
+
+async function loadTrades() {
+  const d = await api("trades");
+  $("#tradesEmpty").hidden = d.trades.length > 0;
+  $("#trades").innerHTML = d.trades.map(t => `<tr><td class="num">${new Date(t.ts * 1000).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })}</td>
+    <td>${t.model === "cycle" ? "Zyklus" : "Swing"}</td><td class="${t.side === "buy" ? "up" : "down"}">${t.side === "buy" ? "Kauf" : "Verkauf"}${JSON.parse(t.data || "{}").simulated ? " (sim.)" : ""}</td>
+    <td class="r num">${usd(t.usd)}</td><td class="r num">${usd(t.price, 0)}</td><td class="r num ${cl(t.pnl_usd)}">${t.pnl_usd != null ? usd(t.pnl_usd) : ""}</td>
+    <td style="font-size:.84rem">${esc(t.reason)}</td></tr>`).join("");
+}
+
+async function loadLog() {
+  const d = await api("log");
+  $("#log").innerHTML = d.log.map(l => `<div class="${l.level}">${new Date(l.ts * 1000).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })} · ${esc(l.msg)}</div>`).join("");
+}
+
+$("#bHalt").onclick = async () => { await post("halt", { halt: !status?.halted }); loadStatus(); };
+$("#bSell").onclick = async () => {
+  if (!armed) { armed = true; $("#bSell").textContent = "Wirklich alles verkaufen?"; $("#bSell").className = "btn red"; setTimeout(() => { armed = false; $("#bSell").textContent = "Alles verkaufen"; $("#bSell").className = "btn"; }, 5000); return; }
+  armed = false; $("#bSell").disabled = true;
+  try { await post("halt", { halt: true, close_all: true, reason: "Alles verkauft über die Oberfläche" }); } finally { $("#bSell").disabled = false; $("#bSell").textContent = "Alles verkaufen"; $("#bSell").className = "btn"; }
+  refresh();
+};
+$("#bBt").onclick = async () => { $("#bBt").disabled = true; $("#bBt").textContent = "rechnet …"; try { await post("backtest"); await loadBacktest(); } finally { $("#bBt").disabled = false; $("#bBt").textContent = "Neu rechnen"; } };
+
+const safe = f => f().catch(e => console.warn(e));
+function refresh() { safe(loadStatus); safe(loadTrades); safe(loadLog); }
+refresh(); safe(loadChart); safe(loadBacktest);
+setInterval(refresh, 30000); setInterval(() => { safe(loadChart); safe(loadBacktest); }, 600000);
+addEventListener("resize", () => { safe(loadChart); safe(loadBacktest); });
+</script>
+</body>
+</html>
