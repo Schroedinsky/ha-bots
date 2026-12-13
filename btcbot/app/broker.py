@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import datetime, timedelta, timezone
 
 SYMBOL = "BTC/USD"
@@ -23,10 +24,19 @@ class Alpaca:
 
     async def _req(self, method, url, **kw):
         async with self.ctx.http.request(method, url, headers=self.h, **kw) as r:
-            body = await r.json(content_type=None) if r.content_length != 0 else None
+            text = (await r.text()).strip()
+            try:
+                body = json.loads(text) if text else None
+            except ValueError:
+                body = None
+            where = url.split("//", 1)[-1].split("?", 1)[0]
             if r.status >= 400:
-                msg = (body or {}).get("message") if isinstance(body, dict) else body
-                raise BrokerError(f"Alpaca {r.status}: {msg}")
+                msg = body.get("message") if isinstance(body, dict) else (text[:200] or "leere Antwort")
+                if r.status in (401, 403):
+                    msg = f"{msg} – Key-ID/Secret prüfen (Testkonto-Schlüssel, Krypto freigeschaltet?)"
+                raise BrokerError(f"Alpaca {r.status} bei {where}: {msg}")
+            if body is None and text:
+                raise BrokerError(f"Alpaca {r.status} bei {where}: keine JSON-Antwort ({text[:200]})")
             return body
 
     # ---------- Konto und Orders

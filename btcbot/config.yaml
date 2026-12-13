@@ -1,5 +1,5 @@
 name: BTC-Bot
-version: "1.0.0"
+version: "1.0.1"
 slug: btcbot
 description: Bitcoin-Bot mit Zyklus-Modell (lang) und Swing-Modell (4h-Kerzen) über Alpaca, inklusive Backtest
 url: https://github.com/Schroedinsky/ha-bots
